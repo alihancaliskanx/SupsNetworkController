@@ -21,6 +21,8 @@ Place these in the same directory on Windows:
 ```powershell
 .\SupsNetworkController.exe addr 192.168.49.1:8000
 .\SupsNetworkController.exe system proxy
+.\SupsNetworkController.exe nodpi on
 .\SupsNetworkController.exe status
+.\SupsNetworkController.exe nodpi off
 .\SupsNetworkController.exe system normal
 ```

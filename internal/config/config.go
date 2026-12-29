@@ -13,6 +13,7 @@ import (
 const (
 	KeyProxyAddr = "PROXY_ADDR"
 	KeySystem    = "SYSTEM"
+	KeyNoDPI     = "NODPI"
 )
 
 type Store struct {

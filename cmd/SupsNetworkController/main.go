@@ -2,20 +2,24 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
+	"log"
 	"os"
 
 	"github.com/sups/SupsNetworkController/internal/config"
+	"github.com/sups/SupsNetworkController/internal/nodpi"
 	"github.com/sups/SupsNetworkController/internal/probe"
 	"github.com/sups/SupsNetworkController/internal/tunnel"
 )
 
-const usageText = `SupsNetworkController - system-wide proxy tunnel for Windows (via sing-box + WinTun)
+const usageText = `SupsNetworkController - system-wide proxy tunnel and NoDPI for Windows
 
 Usage:
   SupsNetworkController addr [host:port]       show or set the proxy address
   SupsNetworkController system proxy|normal    route all traffic through proxy, or direct
-  SupsNetworkController status [--json]        show current tunnel and proxy status
+  SupsNetworkController nodpi on|off           TLS-split DPI bypass (Discord + auto-learn)
+  SupsNetworkController status [--json]        show current tunnel, NoDPI, and proxy status
   SupsNetworkController help                   show this help
 `
 
@@ -23,6 +27,14 @@ func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usageText)
 		os.Exit(1)
+	}
+
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
+	if cmd == "_nodpi-relay" {
+		cmdNoDPIRelay(args)
+		return
 	}
 
 	store, err := config.OpenDefault()
@@ -34,14 +46,13 @@ func main() {
 		die(err.Error())
 	}
 
-	cmd := os.Args[1]
-	args := os.Args[2:]
-
 	switch cmd {
 	case "addr":
 		cmdAddr(store, mgr, args)
 	case "system":
 		cmdSystem(store, mgr, args)
+	case "nodpi":
+		cmdNoDPI(store, mgr, args)
 	case "status":
 		cmdStatus(store, mgr, args)
 	case "-h", "--help", "help":
@@ -50,6 +61,38 @@ func main() {
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n%s", cmd, usageText)
 		os.Exit(1)
 	}
+}
+
+func cmdNoDPIRelay(args []string) {
+	fs := flag.NewFlagSet("_nodpi-relay", flag.ExitOnError)
+	listen := fs.String("listen", nodpi.DefaultListenAddr, "listen address")
+	upstream := fs.String("upstream", "", "upstream proxy URL")
+	logPath := fs.String("log", "", "log file path")
+	_ = fs.Parse(args)
+
+	r := nodpi.NewRelay(*listen, *upstream)
+	if *logPath != "" {
+		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			die("failed to open nodpi log: %v", err)
+		}
+		defer f.Close()
+		r.Logger = log.New(f, "", log.LstdFlags)
+	}
+	if err := r.ListenAndServe(); err != nil {
+		if r.Logger != nil {
+			r.Logger.Printf("relay error: %v", err)
+		}
+		die("nodpi relay failed: %v", err)
+	}
+}
+
+func wantNoDPI(store *config.Store) bool {
+	return store.Get(config.KeyNoDPI) == "on"
+}
+
+func wantSystemProxy(store *config.Store) bool {
+	return store.Get(config.KeySystem) == "proxy"
 }
 
 func cmdAddr(store *config.Store, mgr *tunnel.Manager, args []string) {
@@ -64,12 +107,12 @@ func cmdAddr(store *config.Store, mgr *tunnel.Manager, args []string) {
 		die("not a host:port address: %s", addr)
 	}
 
-	_, up := mgr.ReadState()
-	if store.Get(config.KeySystem) == "proxy" && up {
+	st, up := mgr.ReadState()
+	if wantSystemProxy(store) && up && st.SystemProxy {
 		if !probe.Reachable(addr, probe.DefaultTimeout) {
 			die("proxy is not answering at %s; address unchanged", addr)
 		}
-		if _, err := mgr.Up(addr); err != nil {
+		if _, err := mgr.Reconcile(true, wantNoDPI(store), addr); err != nil {
 			die("%v", err)
 		}
 	}
@@ -84,6 +127,7 @@ func cmdSystem(store *config.Store, mgr *tunnel.Manager, args []string) {
 	if len(args) < 1 {
 		die("system takes normal or proxy")
 	}
+	nd := wantNoDPI(store)
 	switch args[0] {
 	case "proxy":
 		addr := store.Get(config.KeyProxyAddr)
@@ -94,11 +138,13 @@ func cmdSystem(store *config.Store, mgr *tunnel.Manager, args []string) {
 			die("failed to save config: %v", err)
 		}
 		if !probe.Reachable(addr, probe.DefaultTimeout) {
-			_ = mgr.Down()
+			if _, err := mgr.Reconcile(false, nd, ""); err != nil {
+				die("%v", err)
+			}
 			warn("system -> proxy (waiting for %s)", addr)
 			return
 		}
-		st, err := mgr.Up(addr)
+		st, err := mgr.Reconcile(true, nd, addr)
 		if err != nil {
 			die("%v", err)
 		}
@@ -109,7 +155,7 @@ func cmdSystem(store *config.Store, mgr *tunnel.Manager, args []string) {
 		ok("system -> proxy (%s, %s, pid %d)", addr, mode, st.PID)
 
 	case "normal":
-		if err := mgr.Down(); err != nil {
+		if _, err := mgr.Reconcile(false, nd, ""); err != nil {
 			die("%v", err)
 		}
 		if err := store.Set(config.KeySystem, "normal"); err != nil {
@@ -122,6 +168,33 @@ func cmdSystem(store *config.Store, mgr *tunnel.Manager, args []string) {
 	}
 }
 
+func cmdNoDPI(store *config.Store, mgr *tunnel.Manager, args []string) {
+	if len(args) < 1 {
+		die("nodpi takes on or off")
+	}
+	var enable bool
+	switch args[0] {
+	case "on":
+		enable = true
+	case "off":
+		enable = false
+	default:
+		die("nodpi takes on or off")
+	}
+
+	sysProxy := wantSystemProxy(store)
+	addr := store.Get(config.KeyProxyAddr)
+	effectiveProxy := sysProxy && config.ValidAddr(addr) && probe.Reachable(addr, probe.DefaultTimeout)
+
+	if _, err := mgr.Reconcile(effectiveProxy, enable, addr); err != nil {
+		die("%v", err)
+	}
+	if err := store.Set(config.KeyNoDPI, args[0]); err != nil {
+		die("failed to save config: %v", err)
+	}
+	ok("NoDPI -> %s", args[0])
+}
+
 type statusJSON struct {
 	Addr           string `json:"addr"`
 	ProxyReachable bool   `json:"proxy_reachable"`
@@ -132,6 +205,12 @@ type statusJSON struct {
 		UDP    bool   `json:"udp"`
 		PID    int    `json:"pid,omitempty"`
 	} `json:"system"`
+	NoDPI struct {
+		Want     string `json:"want"`
+		Active   bool   `json:"active"`
+		PID      int    `json:"pid,omitempty"`
+		Upstream string `json:"upstream,omitempty"`
+	} `json:"nodpi"`
 	Deps struct {
 		SingBox string `json:"sing_box"`
 		Wintun  bool   `json:"wintun"`
@@ -140,23 +219,37 @@ type statusJSON struct {
 
 func cmdStatus(store *config.Store, mgr *tunnel.Manager, args []string) {
 	addr := store.Get(config.KeyProxyAddr)
-	want := store.Get(config.KeySystem)
-	if want == "" {
-		want = "normal"
+	wantSys := store.Get(config.KeySystem)
+	if wantSys == "" {
+		wantSys = "normal"
+	}
+	wantND := store.Get(config.KeyNoDPI)
+	if wantND == "" {
+		wantND = "off"
 	}
 	reach := config.ValidAddr(addr) && probe.Reachable(addr, probe.DefaultTimeout)
-	st, up := mgr.ReadState()
+	st, tunUp := mgr.ReadState()
+	ndSt, ndUp := mgr.ReadNoDPIState()
+
+	proxyUp := tunUp && st.SystemProxy
+	nodpiActive := tunUp && st.NoDPI && ndUp
 
 	if len(args) > 0 && args[0] == "--json" {
 		var out statusJSON
 		out.Addr = addr
 		out.ProxyReachable = reach
-		out.System.Want = want
-		out.System.Tunnel = up
-		if up {
+		out.System.Want = wantSys
+		out.System.Tunnel = proxyUp
+		if proxyUp {
 			out.System.Scheme = st.Scheme
 			out.System.UDP = st.UDP
 			out.System.PID = st.PID
+		}
+		out.NoDPI.Want = wantND
+		out.NoDPI.Active = nodpiActive
+		if ndUp {
+			out.NoDPI.PID = ndSt.PID
+			out.NoDPI.Upstream = ndSt.Upstream
 		}
 		out.Deps.SingBox = mgr.SingBoxBin
 		out.Deps.Wintun = mgr.WintunPresent()
@@ -176,12 +269,12 @@ func cmdStatus(store *config.Store, mgr *tunnel.Manager, args []string) {
 		}
 	}
 
-	fmt.Printf("System: %s\n", want)
-	if up {
-		if want == "proxy" {
+	fmt.Printf("System: %s\n", wantSys)
+	if proxyUp {
+		if wantSys == "proxy" {
 			ok("tunnel up (pid %d)", st.PID)
 		} else {
-			warn("tunnel up (pid %d), but system mode is %s", st.PID, want)
+			warn("tunnel up (pid %d), but system mode is %s", st.PID, wantSys)
 		}
 		if st.UDP {
 			ok("UDP tunnel (SOCKS5)")
@@ -190,10 +283,25 @@ func cmdStatus(store *config.Store, mgr *tunnel.Manager, args []string) {
 		}
 		ok("DNS over TLS (1.1.1.1)")
 	} else {
-		if want == "normal" {
+		if wantSys == "normal" {
 			ok("tunnel down")
 		} else {
-			warn("tunnel down, but system mode is %s", want)
+			warn("tunnel down, but system mode is %s", wantSys)
+		}
+	}
+
+	fmt.Printf("NoDPI: %s\n", wantND)
+	if nodpiActive {
+		if wantND == "on" {
+			ok("relay up (pid %d)", ndSt.PID)
+		} else {
+			warn("relay up (pid %d), but NoDPI is %s", ndSt.PID, wantND)
+		}
+	} else {
+		if wantND == "off" {
+			ok("relay down")
+		} else {
+			warn("relay down, but NoDPI is %s", wantND)
 		}
 	}
 
