@@ -1,0 +1,13 @@
+[Unit]
+Description=Sups Network Controller (system-wide proxy tunnel and NoDPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/SupsNetworkController _service
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

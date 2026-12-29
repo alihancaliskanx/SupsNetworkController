@@ -1,0 +1,33 @@
+name: sups-network-controller
+arch: "${NFPM_ARCH}"
+platform: linux
+version: "${VERSION}"
+section: net
+priority: optional
+maintainer: "alihancaliskanx <53307132+alihancaliskanx@users.noreply.github.com>"
+description: |
+  System-wide transparent proxy tunnel (TCP/UDP/DoT) and TLS-split NoDPI controller.
+homepage: "https://github.com/sups/SupsNetworkController"
+license: MIT
+
+contents:
+  - src: "${BIN_PATH}"
+    dst: /usr/bin/SupsNetworkController
+    file_info:
+      mode: 0755
+  - src: "${SINGBOX_PATH}"
+    dst: /usr/bin/sing-box
+    file_info:
+      mode: 0755
+  - src: packaging/linux/SupsNetworkController.service
+    dst: /usr/lib/systemd/system/SupsNetworkController.service
+    file_info:
+      mode: 0644
+  - src: packaging/linux/SupsNetworkController.openrc
+    dst: /etc/init.d/SupsNetworkController
+    file_info:
+      mode: 0755
+
+scripts:
+  postinstall: packaging/linux/postinstall.sh
+  preremove: packaging/linux/preremove.sh

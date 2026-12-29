@@ -1,0 +1,232 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version tag (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+env:
+  SINGBOX_VERSION: "1.14.12"
+  WINTUN_VERSION: "0.14.1"
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Run unit tests
+        run: go test ./cmd/... ./internal/...
+
+      - name: Install nfpm
+        run: |
+          NFPM_VER="2.41.2"
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_x86_64.tar.gz" | tar -xz -C /tmp nfpm
+          sudo install -m 755 /tmp/nfpm /usr/local/bin/nfpm
+
+      - name: Build Linux packages (deb, rpm, pkg.tar.zst, tar.gz) for amd64, arm64, armv7
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          fi
+          VER="${TAG#v}"
+          mkdir -p release work
+
+          build_arch() {
+            local goarch="$1" goarm="$2" sb_arch="$3" label="$4" nfpm_arch="$5"
+            local stage="work/stage-${label}"
+            mkdir -p "$stage"
+
+            if [ -n "$goarm" ]; then
+              CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOARM="$goarm" \
+                go build -trimpath -ldflags="-s -w -X main.version=${TAG}" \
+                -o "$stage/SupsNetworkController" ./cmd/SupsNetworkController
+            else
+              CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+                go build -trimpath -ldflags="-s -w -X main.version=${TAG}" \
+                -o "$stage/SupsNetworkController" ./cmd/SupsNetworkController
+            fi
+
+            curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${sb_arch}.tar.gz" \
+              -o "work/sb-${label}.tar.gz"
+            tar -xzf "work/sb-${label}.tar.gz" --strip-components=1 -C "$stage" "sing-box-${SINGBOX_VERSION}-linux-${sb_arch}/sing-box"
+
+            cp packaging/linux/SupsNetworkController.service packaging/linux/install.sh packaging/linux/uninstall.sh "$stage/"
+            chmod 755 "$stage/install.sh" "$stage/uninstall.sh" "$stage/SupsNetworkController" "$stage/sing-box"
+
+            tar -czf "release/SupsNetworkController-${VER}-linux-${label}.tar.gz" -C "$stage" .
+
+            export VERSION="$VER" NFPM_ARCH="$nfpm_arch" BIN_PATH="$stage/SupsNetworkController" SINGBOX_PATH="$stage/sing-box"
+            nfpm package --config packaging/linux/nfpm.yaml --packager deb --target "release/SupsNetworkController-${VER}-linux-${label}.deb"
+            nfpm package --config packaging/linux/nfpm.yaml --packager rpm --target "release/SupsNetworkController-${VER}-linux-${label}.rpm"
+            nfpm package --config packaging/linux/nfpm.yaml --packager archlinux --target "release/SupsNetworkController-${VER}-linux-${label}.pkg.tar.zst"
+            nfpm package --config packaging/linux/nfpm.yaml --packager apk --target "release/SupsNetworkController-${VER}-linux-${label}.apk"
+          }
+
+          build_arch amd64 ""  amd64 amd64 amd64
+          build_arch arm64 ""  arm64 arm64 arm64
+          build_arch arm   "7" armv7 armv7 armhf
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: release/*
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Build Windows x64 and x86 Setup installers and portable zips
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.version }}"
+          }
+          $ver = $tag.TrimStart("v")
+
+          New-Item -ItemType Directory -Force -Path release, work | Out-Null
+          Invoke-WebRequest -Uri "https://www.wintun.net/builds/wintun-$($env:WINTUN_VERSION).zip" -OutFile "work\wintun.zip"
+          Expand-Archive -Path "work\wintun.zip" -DestinationPath "work\wintun" -Force
+
+          $targets = @(
+            @{ GoArch = "amd64"; Label = "x64";   SbArch = "amd64"; WintunDir = "amd64" },
+            @{ GoArch = "386";   Label = "x86";   SbArch = "386";   WintunDir = "x86" },
+            @{ GoArch = "arm64"; Label = "arm64"; SbArch = "arm64"; WintunDir = "arm64" }
+          )
+
+          foreach ($t in $targets) {
+            $stage = Join-Path (Get-Location) "work\win-$($t.Label)"
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+            $env:CGO_ENABLED = "0"
+            $env:GOOS = "windows"
+            $env:GOARCH = $t.GoArch
+
+            go build -trimpath -ldflags="-s -w -X main.version=$tag" -o "$stage\SupsNetworkController.exe" ./cmd/SupsNetworkController
+            go build -trimpath -ldflags="-H=windowsgui -s -w" -o "$stage\SupsNetworkController-tray.exe" ./cmd/SupsNetworkController-tray
+            if ($t.GoArch -eq "amd64") {
+              & "$stage\SupsNetworkController-tray.exe" --write-icon "$stage\app.ico"
+            } else {
+              Copy-Item "work\win-x64\app.ico" "$stage\app.ico"
+            }
+
+            $sbZip = "work\sb-win-$($t.Label).zip"
+            Invoke-WebRequest -Uri "https://github.com/SagerNet/sing-box/releases/download/v$($env:SINGBOX_VERSION)/sing-box-$($env:SINGBOX_VERSION)-windows-$($t.SbArch).zip" -OutFile $sbZip
+            Expand-Archive -Path $sbZip -DestinationPath "work\sb-win-$($t.Label)" -Force
+            Copy-Item "work\sb-win-$($t.Label)\sing-box-*\sing-box.exe" "$stage\sing-box.exe"
+            Copy-Item "work\wintun\wintun\bin\$($t.WintunDir)\wintun.dll" "$stage\wintun.dll"
+
+            Compress-Archive -Path "$stage\*" -DestinationPath "release\SupsNetworkController-$ver-windows-$($t.Label).zip" -Force
+
+            iscc "/DAppVersion=$ver" "/DArch=$($t.Label)" "/DDistDir=$stage" "/DOutDir=$(Join-Path (Get-Location) 'release')" packaging\windows\setup.iss
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: release/*
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: "go.mod"
+
+      - name: Build macOS arm64 and amd64 packages (.pkg and .tar.gz)
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.version }}"
+          fi
+          VER="${TAG#v}"
+          mkdir -p release work
+
+          build_mac() {
+            local arch="$1"
+            local stage="work/mac-${arch}"
+            local pkgroot="work/pkgroot-${arch}"
+            local scripts="work/scripts-${arch}"
+            mkdir -p "$stage" "$pkgroot/usr/local/bin" "$pkgroot/Library/LaunchDaemons" "$scripts"
+
+            CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" \
+              go build -trimpath -ldflags="-s -w -X main.version=${TAG}" \
+              -o "$stage/SupsNetworkController" ./cmd/SupsNetworkController
+
+            curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-darwin-${arch}.tar.gz" \
+              -o "work/sb-mac-${arch}.tar.gz"
+            tar -xzf "work/sb-mac-${arch}.tar.gz" --strip-components=1 -C "$stage" "sing-box-${SINGBOX_VERSION}-darwin-${arch}/sing-box"
+
+            cp packaging/macos/com.sups.networkcontroller.plist packaging/macos/install.sh packaging/macos/uninstall.sh "$stage/"
+            chmod 755 "$stage/SupsNetworkController" "$stage/sing-box" "$stage/install.sh" "$stage/uninstall.sh"
+            tar -czf "release/SupsNetworkController-${VER}-darwin-${arch}.tar.gz" -C "$stage" .
+
+            cp "$stage/SupsNetworkController" "$stage/sing-box" "$pkgroot/usr/local/bin/"
+            cp packaging/macos/com.sups.networkcontroller.plist "$pkgroot/Library/LaunchDaemons/"
+            cp packaging/macos/postinstall.sh "$scripts/postinstall"
+            chmod 755 "$scripts/postinstall"
+
+            pkgbuild \
+              --root "$pkgroot" \
+              --scripts "$scripts" \
+              --identifier "com.sups.networkcontroller" \
+              --version "$VER" \
+              "release/SupsNetworkController-${VER}-darwin-${arch}.pkg"
+          }
+
+          build_mac arm64
+          build_mac amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: release/*
+
+  publish:
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd dist-all
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist-all/*

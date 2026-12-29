@@ -155,6 +155,19 @@ func BuildSingBoxConfig(opts ConfigOptions) ([]byte, error) {
 		routeFinal = "proxy"
 	}
 
+	tunInbound := map[string]any{
+		"type":         "tun",
+		"tag":          "tun-in",
+		"address":      []string{"172.19.0.1/30"},
+		"auto_route":   true,
+		"strict_route": true,
+		"stack":        "system",
+	}
+	// macOS kernel only permits utun[0-9]+ interface names; omitting lets sing-box auto-assign one.
+	if runtime.GOOS != "darwin" {
+		tunInbound["interface_name"] = "SupsNetTun"
+	}
+
 	cfg := map[string]any{
 		"log": logCfg,
 		"dns": map[string]any{
@@ -168,17 +181,7 @@ func BuildSingBoxConfig(opts ConfigOptions) ([]byte, error) {
 			"final":    "dns-remote",
 			"strategy": "ipv4_only",
 		},
-		"inbounds": []map[string]any{
-			{
-				"type":           "tun",
-				"tag":            "tun-in",
-				"interface_name": "SupsNetTun",
-				"address":        []string{"172.19.0.1/30"},
-				"auto_route":     true,
-				"strict_route":   true,
-				"stack":          "system",
-			},
-		},
+		"inbounds": []map[string]any{tunInbound},
 		"outbounds": outbounds,
 		"route": map[string]any{
 			"auto_detect_interface":   true,

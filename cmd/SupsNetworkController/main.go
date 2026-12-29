@@ -15,7 +15,9 @@ import (
 	"github.com/sups/SupsNetworkController/internal/winservice"
 )
 
-const usageText = `SupsNetworkController - system-wide proxy tunnel and NoDPI for Windows
+var version = "dev"
+
+const usageText = `SupsNetworkController - system-wide proxy tunnel and NoDPI controller
 
 Usage:
   SupsNetworkController addr [host:port]           show or set the proxy address
@@ -24,8 +26,9 @@ Usage:
   SupsNetworkController defaults [show|save|apply|set KEY VAL]
                                                    manage boot defaults (system, nodpi)
   SupsNetworkController service install|uninstall|start|stop|status
-                                                   manage the background Windows service
+                                                   manage the background service (Windows SCM / systemd)
   SupsNetworkController status [--json]            show current status
+  SupsNetworkController version                    show build version
   SupsNetworkController help                       show this help
 `
 
@@ -47,6 +50,9 @@ func main() {
 		return
 	case "service":
 		cmdService(args)
+		return
+	case "version", "-v", "--version":
+		fmt.Printf("SupsNetworkController %s\n", version)
 		return
 	case "-h", "--help", "help":
 		fmt.Print(usageText)

@@ -37,6 +37,23 @@ func DefaultPath() (string, error) {
 	if runtime.GOOS == "windows" {
 		return filepath.Join(programDataDir(), "config"), nil
 	}
+	if runtime.GOOS == "linux" {
+		if os.Geteuid() == 0 {
+			return "/etc/SupsNetworkController/config", nil
+		}
+		if _, err := os.Stat("/etc/SupsNetworkController/config"); err == nil {
+			return "/etc/SupsNetworkController/config", nil
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		const macDir = "/Library/Application Support/SupsNetworkController"
+		if os.Geteuid() == 0 {
+			return filepath.Join(macDir, "config"), nil
+		}
+		if _, err := os.Stat(filepath.Join(macDir, "config")); err == nil {
+			return filepath.Join(macDir, "config"), nil
+		}
+	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -50,6 +67,23 @@ func StateDir() (string, error) {
 	}
 	if runtime.GOOS == "windows" {
 		return programDataDir(), nil
+	}
+	if runtime.GOOS == "linux" {
+		if os.Geteuid() == 0 {
+			return "/var/lib/SupsNetworkController", nil
+		}
+		if _, err := os.Stat("/var/lib/SupsNetworkController"); err == nil {
+			return "/var/lib/SupsNetworkController", nil
+		}
+	}
+	if runtime.GOOS == "darwin" {
+		const macDir = "/Library/Application Support/SupsNetworkController"
+		if os.Geteuid() == 0 {
+			return macDir, nil
+		}
+		if _, err := os.Stat(macDir); err == nil {
+			return macDir, nil
+		}
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {

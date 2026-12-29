@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+
+name="SupsNetworkController"
+description="System-wide proxy tunnel and NoDPI controller"
+command="/usr/bin/SupsNetworkController"
+command_args="_service"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+
+depend() {
+    need net
+    after firewall
+}

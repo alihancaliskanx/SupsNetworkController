@@ -123,9 +123,6 @@ var (
 	procCreateIconFromResourceEx  = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon               = user32.NewProc("DestroyIcon")
 	procFindWindowW               = user32.NewProc("FindWindowW")
-	procGetWindowLongPtrW         = user32.NewProc("GetWindowLongPtrW")
-	procSetWindowLongPtrW         = user32.NewProc("SetWindowLongPtrW")
-	procSetWindowPos              = user32.NewProc("SetWindowPos")
 	procGetDpiForWindow           = user32.NewProc("GetDpiForWindow")
 	procShellNotifyIconW          = shell32.NewProc("Shell_NotifyIconW")
 	procGetModuleHandleW          = kernel32.NewProc("GetModuleHandleW")
@@ -475,18 +472,6 @@ func wndProc(hwnd windows.Handle, message uint32, wParam, lParam uintptr) uintpt
 	r, _, _ := procDefWindowProcW.Call(uintptr(hwnd), uintptr(message), wParam, lParam)
 	return r
 }
-
-const (
-	dashboardWidth  = 920
-	dashboardHeight = 600
-	gwlStyle        = ^uintptr(15) // -16
-	wsThickFrame    = 0x00040000
-	wsMaximizeBox   = 0x00010000
-	swpNoSize       = 0x0001
-	swpNoMove       = 0x0002
-	swpNoZOrder     = 0x0004
-	swpFrameChanged = 0x0020
-)
 
 func OpenDashboard() {
 	exe, err := os.Executable()

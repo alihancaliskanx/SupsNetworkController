@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux && !darwin
 
 package winservice
 
@@ -7,7 +7,7 @@ import (
 	"errors"
 )
 
-var errUnsupported = errors.New("Windows service management is only supported on Windows")
+var errUnsupported = errors.New("service management is only supported on Windows, Linux, and macOS")
 
 func Run(func(ctx context.Context) error) error { return errUnsupported }
 func Install(string) error                       { return errUnsupported }
