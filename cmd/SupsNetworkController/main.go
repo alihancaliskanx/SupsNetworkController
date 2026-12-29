@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -8,19 +9,24 @@ import (
 	"os"
 
 	"github.com/sups/SupsNetworkController/internal/config"
+	"github.com/sups/SupsNetworkController/internal/daemon"
 	"github.com/sups/SupsNetworkController/internal/nodpi"
-	"github.com/sups/SupsNetworkController/internal/probe"
 	"github.com/sups/SupsNetworkController/internal/tunnel"
+	"github.com/sups/SupsNetworkController/internal/winservice"
 )
 
 const usageText = `SupsNetworkController - system-wide proxy tunnel and NoDPI for Windows
 
 Usage:
-  SupsNetworkController addr [host:port]       show or set the proxy address
-  SupsNetworkController system proxy|normal    route all traffic through proxy, or direct
-  SupsNetworkController nodpi on|off           TLS-split DPI bypass (Discord + auto-learn)
-  SupsNetworkController status [--json]        show current tunnel, NoDPI, and proxy status
-  SupsNetworkController help                   show this help
+  SupsNetworkController addr [host:port]           show or set the proxy address
+  SupsNetworkController system proxy|normal        route all traffic through proxy, or direct
+  SupsNetworkController nodpi on|off               TLS-split DPI bypass (Discord + auto-learn)
+  SupsNetworkController defaults [show|save|apply|set KEY VAL]
+                                                   manage boot defaults (system, nodpi)
+  SupsNetworkController service install|uninstall|start|stop|status
+                                                   manage the background Windows service
+  SupsNetworkController status [--json]            show current status
+  SupsNetworkController help                       show this help
 `
 
 func main() {
@@ -32,8 +38,18 @@ func main() {
 	cmd := os.Args[1]
 	args := os.Args[2:]
 
-	if cmd == "_nodpi-relay" {
+	switch cmd {
+	case "_nodpi-relay":
 		cmdNoDPIRelay(args)
+		return
+	case "_service":
+		cmdRunService()
+		return
+	case "service":
+		cmdService(args)
+		return
+	case "-h", "--help", "help":
+		fmt.Print(usageText)
 		return
 	}
 
@@ -45,18 +61,20 @@ func main() {
 	if err != nil {
 		die(err.Error())
 	}
+	local := daemon.New(store, mgr)
+	client := daemon.NewClient(daemon.DefaultControlAddr)
 
 	switch cmd {
 	case "addr":
-		cmdAddr(store, mgr, args)
+		cmdAddr(local, client, args)
 	case "system":
-		cmdSystem(store, mgr, args)
+		cmdSystem(local, client, args)
 	case "nodpi":
-		cmdNoDPI(store, mgr, args)
+		cmdNoDPI(local, client, args)
+	case "defaults":
+		cmdDefaults(local, client, args)
 	case "status":
-		cmdStatus(store, mgr, args)
-	case "-h", "--help", "help":
-		fmt.Print(usageText)
+		cmdStatus(local, client, args)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown command: %s\n\n%s", cmd, usageText)
 		os.Exit(1)
@@ -87,228 +105,236 @@ func cmdNoDPIRelay(args []string) {
 	}
 }
 
-func wantNoDPI(store *config.Store) bool {
-	return store.Get(config.KeyNoDPI) == "on"
+func cmdRunService() {
+	store, err := config.OpenDefault()
+	if err != nil {
+		die(err.Error())
+	}
+	mgr, err := tunnel.NewManager()
+	if err != nil {
+		die(err.Error())
+	}
+	d := daemon.New(store, mgr)
+	if err := winservice.Run(func(ctx context.Context) error {
+		return d.Run(ctx)
+	}); err != nil {
+		die("service error: %v", err)
+	}
 }
 
-func wantSystemProxy(store *config.Store) bool {
-	return store.Get(config.KeySystem) == "proxy"
+func cmdService(args []string) {
+	if len(args) < 1 {
+		die("service takes install, uninstall, start, stop, or status")
+	}
+	switch args[0] {
+	case "install":
+		exe, err := os.Executable()
+		if err != nil {
+			die("cannot locate executable: %v", err)
+		}
+		if err := winservice.Install(exe); err != nil {
+			die("%v", err)
+		}
+		ok("service installed and started (%s)", exe)
+	case "uninstall":
+		if err := winservice.Uninstall(); err != nil {
+			die("%v", err)
+		}
+		ok("service uninstalled")
+	case "start":
+		if err := winservice.Start(); err != nil {
+			die("%v", err)
+		}
+		ok("service started")
+	case "stop":
+		if err := winservice.Stop(); err != nil {
+			die("%v", err)
+		}
+		ok("service stopped")
+	case "status":
+		st, err := winservice.Query()
+		if err != nil {
+			die("%v", err)
+		}
+		fmt.Printf("Service: %s\n", st)
+	default:
+		die("service takes install, uninstall, start, stop, or status")
+	}
 }
 
-func cmdAddr(store *config.Store, mgr *tunnel.Manager, args []string) {
+func printAction(res daemon.ActionResponse) {
+	if !res.OK {
+		die("%s", res.Error)
+	}
+	if res.Warning != "" {
+		warn("%s", res.Warning)
+	}
+	if res.Message != "" {
+		ok("%s", res.Message)
+	}
+}
+
+func runOrForward(client *daemon.Client, path string, payload any, localFn func() daemon.ActionResponse) {
+	if client.Ping() {
+		res, err := client.Post(path, payload)
+		if err != nil {
+			die("service request failed: %v", err)
+		}
+		printAction(res)
+		return
+	}
+	printAction(localFn())
+}
+
+func cmdAddr(local *daemon.Daemon, client *daemon.Client, args []string) {
 	if len(args) == 0 {
-		if a := store.Get(config.KeyProxyAddr); a != "" {
+		if a := local.Store.Get(config.KeyProxyAddr); a != "" {
 			fmt.Println(a)
 		}
 		return
 	}
 	addr := args[0]
-	if !config.ValidAddr(addr) {
-		die("not a host:port address: %s", addr)
-	}
-
-	st, up := mgr.ReadState()
-	if wantSystemProxy(store) && up && st.SystemProxy {
-		if !probe.Reachable(addr, probe.DefaultTimeout) {
-			die("proxy is not answering at %s; address unchanged", addr)
-		}
-		if _, err := mgr.Reconcile(true, wantNoDPI(store), addr); err != nil {
-			die("%v", err)
-		}
-	}
-
-	if err := store.Set(config.KeyProxyAddr, addr); err != nil {
-		die("failed to save config: %v", err)
-	}
-	ok("proxy address -> %s", addr)
+	runOrForward(client, "/addr", map[string]string{"addr": addr}, func() daemon.ActionResponse {
+		return local.SetAddr(addr)
+	})
 }
 
-func cmdSystem(store *config.Store, mgr *tunnel.Manager, args []string) {
+func cmdSystem(local *daemon.Daemon, client *daemon.Client, args []string) {
 	if len(args) < 1 {
 		die("system takes normal or proxy")
 	}
-	nd := wantNoDPI(store)
-	switch args[0] {
-	case "proxy":
-		addr := store.Get(config.KeyProxyAddr)
-		if !config.ValidAddr(addr) {
-			die("no proxy address: SupsNetworkController addr host:port")
+	mode := args[0]
+	runOrForward(client, "/system", map[string]string{"mode": mode}, func() daemon.ActionResponse {
+		return local.SetSystem(mode)
+	})
+}
+
+func cmdNoDPI(local *daemon.Daemon, client *daemon.Client, args []string) {
+	if len(args) < 1 {
+		die("nodpi takes on or off")
+	}
+	mode := args[0]
+	runOrForward(client, "/nodpi", map[string]string{"mode": mode}, func() daemon.ActionResponse {
+		return local.SetNoDPI(mode)
+	})
+}
+
+func cmdDefaults(local *daemon.Daemon, client *daemon.Client, args []string) {
+	sub := "show"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "show":
+		tag := "built-in"
+		if local.Store.DefaultsSaved() {
+			tag = "saved"
 		}
-		if err := store.Set(config.KeySystem, "proxy"); err != nil {
-			die("failed to save config: %v", err)
+		fmt.Printf("Defaults (%s):\n", tag)
+		ok("system: %s", local.Store.DefaultSystem())
+		ok("nodpi: %s", local.Store.DefaultNoDPI())
+	case "save":
+		runOrForward(client, "/defaults/save", nil, func() daemon.ActionResponse {
+			return local.DefaultsSave()
+		})
+	case "apply":
+		runOrForward(client, "/defaults/apply", nil, func() daemon.ActionResponse {
+			return local.DefaultsApply()
+		})
+	case "set":
+		if len(args) < 3 {
+			die("usage: SupsNetworkController defaults set system|nodpi VALUE")
 		}
-		if !probe.Reachable(addr, probe.DefaultTimeout) {
-			if _, err := mgr.Reconcile(false, nd, ""); err != nil {
-				die("%v", err)
-			}
-			warn("system -> proxy (waiting for %s)", addr)
-			return
-		}
-		st, err := mgr.Reconcile(true, nd, addr)
+		k, v := args[1], args[2]
+		runOrForward(client, "/defaults/set", map[string]string{"key": k, "value": v}, func() daemon.ActionResponse {
+			return local.DefaultsSet(k, v)
+		})
+	default:
+		die("defaults takes show, save, apply, or set")
+	}
+}
+
+func cmdStatus(local *daemon.Daemon, client *daemon.Client, args []string) {
+	var st daemon.StatusReport
+	if client.Ping() {
+		remote, err := client.Status()
 		if err != nil {
-			die("%v", err)
+			die("failed to query service status: %v", err)
 		}
-		mode := "HTTP"
-		if st.UDP {
-			mode = "SOCKS5+UDP"
-		}
-		ok("system -> proxy (%s, %s, pid %d)", addr, mode, st.PID)
-
-	case "normal":
-		if _, err := mgr.Reconcile(false, nd, ""); err != nil {
-			die("%v", err)
-		}
-		if err := store.Set(config.KeySystem, "normal"); err != nil {
-			die("failed to save config: %v", err)
-		}
-		ok("system -> normal")
-
-	default:
-		die("system takes normal or proxy")
+		st = *remote
+	} else {
+		st = local.Status(false)
 	}
-}
-
-func cmdNoDPI(store *config.Store, mgr *tunnel.Manager, args []string) {
-	if len(args) < 1 {
-		die("nodpi takes on or off")
-	}
-	var enable bool
-	switch args[0] {
-	case "on":
-		enable = true
-	case "off":
-		enable = false
-	default:
-		die("nodpi takes on or off")
-	}
-
-	sysProxy := wantSystemProxy(store)
-	addr := store.Get(config.KeyProxyAddr)
-	effectiveProxy := sysProxy && config.ValidAddr(addr) && probe.Reachable(addr, probe.DefaultTimeout)
-
-	if _, err := mgr.Reconcile(effectiveProxy, enable, addr); err != nil {
-		die("%v", err)
-	}
-	if err := store.Set(config.KeyNoDPI, args[0]); err != nil {
-		die("failed to save config: %v", err)
-	}
-	ok("NoDPI -> %s", args[0])
-}
-
-type statusJSON struct {
-	Addr           string `json:"addr"`
-	ProxyReachable bool   `json:"proxy_reachable"`
-	System         struct {
-		Want   string `json:"want"`
-		Tunnel bool   `json:"tunnel"`
-		Scheme string `json:"scheme,omitempty"`
-		UDP    bool   `json:"udp"`
-		PID    int    `json:"pid,omitempty"`
-	} `json:"system"`
-	NoDPI struct {
-		Want     string `json:"want"`
-		Active   bool   `json:"active"`
-		PID      int    `json:"pid,omitempty"`
-		Upstream string `json:"upstream,omitempty"`
-	} `json:"nodpi"`
-	Deps struct {
-		SingBox string `json:"sing_box"`
-		Wintun  bool   `json:"wintun"`
-	} `json:"deps"`
-}
-
-func cmdStatus(store *config.Store, mgr *tunnel.Manager, args []string) {
-	addr := store.Get(config.KeyProxyAddr)
-	wantSys := store.Get(config.KeySystem)
-	if wantSys == "" {
-		wantSys = "normal"
-	}
-	wantND := store.Get(config.KeyNoDPI)
-	if wantND == "" {
-		wantND = "off"
-	}
-	reach := config.ValidAddr(addr) && probe.Reachable(addr, probe.DefaultTimeout)
-	st, tunUp := mgr.ReadState()
-	ndSt, ndUp := mgr.ReadNoDPIState()
-
-	proxyUp := tunUp && st.SystemProxy
-	nodpiActive := tunUp && st.NoDPI && ndUp
 
 	if len(args) > 0 && args[0] == "--json" {
-		var out statusJSON
-		out.Addr = addr
-		out.ProxyReachable = reach
-		out.System.Want = wantSys
-		out.System.Tunnel = proxyUp
-		if proxyUp {
-			out.System.Scheme = st.Scheme
-			out.System.UDP = st.UDP
-			out.System.PID = st.PID
-		}
-		out.NoDPI.Want = wantND
-		out.NoDPI.Active = nodpiActive
-		if ndUp {
-			out.NoDPI.PID = ndSt.PID
-			out.NoDPI.Upstream = ndSt.Upstream
-		}
-		out.Deps.SingBox = mgr.SingBoxBin
-		out.Deps.Wintun = mgr.WintunPresent()
-		b, _ := json.MarshalIndent(out, "", "  ")
+		b, _ := json.MarshalIndent(st, "", "  ")
 		fmt.Println(string(b))
 		return
 	}
 
-	if addr == "" {
+	if st.ServiceRunning {
+		ok("service running")
+	} else {
+		off("service not running")
+	}
+
+	if st.Addr == "" {
 		fmt.Println("Proxy address: not set")
 	} else {
-		fmt.Printf("Proxy address: %s\n", addr)
-		if reach {
+		fmt.Printf("Proxy address: %s\n", st.Addr)
+		if st.ProxyReachable {
 			ok("proxy answers")
 		} else {
 			off("proxy does not answer")
 		}
 	}
 
-	fmt.Printf("System: %s\n", wantSys)
-	if proxyUp {
-		if wantSys == "proxy" {
-			ok("tunnel up (pid %d)", st.PID)
+	fmt.Printf("System: %s\n", st.System.Want)
+	if st.System.Tunnel {
+		if st.System.Want == "proxy" {
+			ok("tunnel up (pid %d)", st.System.PID)
 		} else {
-			warn("tunnel up (pid %d), but system mode is %s", st.PID, wantSys)
+			warn("tunnel up (pid %d), but system mode is %s", st.System.PID, st.System.Want)
 		}
-		if st.UDP {
+		if st.System.UDP {
 			ok("UDP tunnel (SOCKS5)")
 		} else {
 			off("UDP tunnel off (HTTP-only)")
 		}
 		ok("DNS over TLS (1.1.1.1)")
 	} else {
-		if wantSys == "normal" {
+		if st.System.Want == "normal" {
 			ok("tunnel down")
 		} else {
-			warn("tunnel down, but system mode is %s", wantSys)
+			warn("tunnel down, but system mode is %s", st.System.Want)
 		}
 	}
 
-	fmt.Printf("NoDPI: %s\n", wantND)
-	if nodpiActive {
-		if wantND == "on" {
-			ok("relay up (pid %d)", ndSt.PID)
+	fmt.Printf("NoDPI: %s\n", st.NoDPI.Want)
+	if st.NoDPI.Active {
+		if st.NoDPI.Want == "on" {
+			ok("relay up (pid %d)", st.NoDPI.PID)
 		} else {
-			warn("relay up (pid %d), but NoDPI is %s", ndSt.PID, wantND)
+			warn("relay up (pid %d), but NoDPI is %s", st.NoDPI.PID, st.NoDPI.Want)
 		}
 	} else {
-		if wantND == "off" {
+		if st.NoDPI.Want == "off" {
 			ok("relay down")
 		} else {
-			warn("relay down, but NoDPI is %s", wantND)
+			warn("relay down, but NoDPI is %s", st.NoDPI.Want)
 		}
 	}
 
-	if mgr.SingBoxBin == "" {
+	tag := "built-in"
+	if st.Defaults.Saved {
+		tag = "saved"
+	}
+	fmt.Printf("Defaults: %s (system=%s, nodpi=%s)\n", tag, st.Defaults.System, st.Defaults.NoDPI)
+
+	if st.Deps.SingBox == "" {
 		off("sing-box binary not found")
 	}
-	if !mgr.WintunPresent() {
+	if !st.Deps.Wintun {
 		off("wintun.dll not found")
 	}
 }

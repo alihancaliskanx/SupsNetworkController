@@ -6,23 +6,36 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
 
 const (
-	KeyProxyAddr = "PROXY_ADDR"
-	KeySystem    = "SYSTEM"
-	KeyNoDPI     = "NODPI"
+	KeyProxyAddr     = "PROXY_ADDR"
+	KeySystem        = "SYSTEM"
+	KeyNoDPI         = "NODPI"
+	KeyDefaultSystem = "DEFAULT_SYSTEM"
+	KeyDefaultNoDPI  = "DEFAULT_NODPI"
 )
 
 type Store struct {
 	Path string
 }
 
+func programDataDir() string {
+	if pd := os.Getenv("ProgramData"); pd != "" {
+		return filepath.Join(pd, "SupsNetworkController")
+	}
+	return `C:\ProgramData\SupsNetworkController`
+}
+
 func DefaultPath() (string, error) {
 	if p := os.Getenv("SNC_CONFIG"); p != "" {
 		return p, nil
+	}
+	if runtime.GOOS == "windows" {
+		return filepath.Join(programDataDir(), "config"), nil
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -34,6 +47,9 @@ func DefaultPath() (string, error) {
 func StateDir() (string, error) {
 	if p := os.Getenv("SNC_STATE_DIR"); p != "" {
 		return p, nil
+	}
+	if runtime.GOOS == "windows" {
+		return programDataDir(), nil
 	}
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -100,6 +116,24 @@ func (s *Store) Set(key, val string) error {
 		return err
 	}
 	return os.Rename(tmp, s.Path)
+}
+
+func (s *Store) DefaultsSaved() bool {
+	return s.Get(KeyDefaultSystem) != "" || s.Get(KeyDefaultNoDPI) != ""
+}
+
+func (s *Store) DefaultSystem() string {
+	if s.Get(KeyDefaultSystem) == "proxy" {
+		return "proxy"
+	}
+	return "normal"
+}
+
+func (s *Store) DefaultNoDPI() string {
+	if s.Get(KeyDefaultNoDPI) == "on" {
+		return "on"
+	}
+	return "off"
 }
 
 func ParseAddr(addr string) (host string, port int, err error) {
