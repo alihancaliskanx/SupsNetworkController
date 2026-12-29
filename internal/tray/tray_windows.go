@@ -48,6 +48,7 @@ const (
 	idSystemProxy   = 1001
 	idSystemNormal  = 1002
 	idToggleNoDPI   = 1003
+	idTorNewIP      = 1008
 	idSaveDefaults  = 1004
 	idApplyDefaults = 1005
 	idOpenLogs      = 1006
@@ -369,6 +370,9 @@ func (a *app) showMenu() {
 		appendMenu(hMenu, sysNormalFlags, idSystemNormal, "System: Normal")
 		appendMenu(hMenu, nodpiFlags, idToggleNoDPI, "NoDPI (Discord / TLS Split)")
 		appendMenu(hMenu, mfSeparator, 0, "")
+		if st.Tor.Active {
+			appendMenu(hMenu, mfString, idTorNewIP, "Tor: New IP (NEWNYM)")
+		}
 		appendMenu(hMenu, mfString, idSaveDefaults, "Save Current as Defaults")
 		appendMenu(hMenu, mfString, idApplyDefaults, "Apply Saved Defaults")
 	}
@@ -401,6 +405,8 @@ func (a *app) handleCommand(id uint16) {
 		}
 		a.mu.RUnlock()
 		go a.postAndRefresh("/nodpi", map[string]string{"mode": mode})
+	case idTorNewIP:
+		go a.postAndRefresh("/tor/newip", nil)
 	case idSaveDefaults:
 		go a.postAndRefresh("/defaults/save", nil)
 	case idApplyDefaults:

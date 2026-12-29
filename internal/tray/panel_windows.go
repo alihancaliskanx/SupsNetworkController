@@ -58,9 +58,7 @@ const (
 	dwmwaImmersiveDarkMode = 20
 
 	transparentBk = 1
-	opaqueBk      = 2
 	srccopy       = 0x00CC0020
-	psSolid       = 0
 	dtLeft        = 0x00000000
 	dtCenter      = 0x00000001
 	dtRight       = 0x00000002
@@ -76,63 +74,69 @@ const (
 	fwMedium   = 500
 	fwSemiBold = 600
 
-	// Win32 COLORREF is 0x00BBGGRR
-	colBg         = 0x00131111
-	colSidebar    = 0x00191616
-	colSurface    = 0x001F1B1B
-	colSurface2   = 0x00272222
-	colHover      = 0x00332C2C
-	colBorder     = 0x00302A2A
-	colBorderHi   = 0x00453E3E
-	colText       = 0x00F5F4F4
-	colMuted      = 0x00A39898
-	colDim        = 0x00736868
-	colAccent     = 0x0081B910 // #10B981
-	colAccentBg   = 0x00243112
-	colAccentText = 0x00172106
-	colWarn       = 0x000B9EF5 // #F59E0B
-	colWarnBg     = 0x00142736
-	colDanger     = 0x004444EF // #EF4444
-	colDangerBg   = 0x001C1B33
-	colConsoleBg  = 0x000E0C0C
+	// RGB hex palette (used directly by GDI+ argb(), converted via bgr() for GDI text/brushes)
+	hexBg         = 0x16171B
+	hexSidebar    = 0x111216
+	hexSurface    = 0x1D1F24
+	hexSurfaceHi  = 0x252830
+	hexHover      = 0x2C303A
+	hexBorder     = 0x2B2E37
+	hexBorderHi   = 0x3A3E4A
+	hexInputBg    = 0x131418
+	hexConsoleBg  = 0x0F1013
+	hexText       = 0xF2F3F5
+	hexMuted      = 0x8F94A0
+	hexDim        = 0x5E636E
+	hexPrimaryBtn = 0xECEEF2
+	hexPrimaryHov = 0xFFFFFF
+	hexPrimaryInk = 0x121316
+	hexGreen      = 0x22C55E
+	hexAmber      = 0xF59E0B
+	hexRed        = 0xEF4444
+	hexRedBg      = 0x2B1B1E
+	hexRedBorder  = 0x5C2B30
 )
+
+func bgr(rgb uint32) uint32 {
+	r := (rgb >> 16) & 0xFF
+	g := (rgb >> 8) & 0xFF
+	b := rgb & 0xFF
+	return b<<16 | g<<8 | r
+}
 
 var (
 	gdi32  = windows.NewLazySystemDLL("gdi32.dll")
 	dwmapi = windows.NewLazySystemDLL("dwmapi.dll")
 
-	procDwmSetWindowAttr      = dwmapi.NewProc("DwmSetWindowAttribute")
-	procShowWindow            = user32.NewProc("ShowWindow")
-	procSendMessageW          = user32.NewProc("SendMessageW")
-	procInvalidateRect        = user32.NewProc("InvalidateRect")
-	procBeginPaint            = user32.NewProc("BeginPaint")
-	procEndPaint              = user32.NewProc("EndPaint")
-	procFillRect              = user32.NewProc("FillRect")
-	procDrawTextW             = user32.NewProc("DrawTextW")
-	procGetClientRect         = user32.NewProc("GetClientRect")
-	procAdjustWindowRectEx    = user32.NewProc("AdjustWindowRectEx")
-	procGetSystemMetrics      = user32.NewProc("GetSystemMetrics")
-	procLoadCursorW           = user32.NewProc("LoadCursorW")
-	procSetCursor             = user32.NewProc("SetCursor")
-	procSetWindowTextW        = user32.NewProc("SetWindowTextW")
-	procGetWindowTextW        = user32.NewProc("GetWindowTextW")
-	procGetWindowTextLengthW  = user32.NewProc("GetWindowTextLengthW")
-	procGetFocus              = user32.NewProc("GetFocus")
-	procMoveWindow            = user32.NewProc("MoveWindow")
-	procCreateCompatibleDC    = gdi32.NewProc("CreateCompatibleDC")
-	procCreateCompatibleBmp   = gdi32.NewProc("CreateCompatibleBitmap")
-	procDeleteDC              = gdi32.NewProc("DeleteDC")
-	procDeleteObject          = gdi32.NewProc("DeleteObject")
-	procSelectObject          = gdi32.NewProc("SelectObject")
-	procBitBlt                = gdi32.NewProc("BitBlt")
-	procCreateSolidBrush      = gdi32.NewProc("CreateSolidBrush")
-	procCreatePen             = gdi32.NewProc("CreatePen")
-	procRoundRect             = gdi32.NewProc("RoundRect")
-	procEllipse               = gdi32.NewProc("Ellipse")
-	procSetBkMode             = gdi32.NewProc("SetBkMode")
-	procSetBkColor            = gdi32.NewProc("SetBkColor")
-	procSetTextColor          = gdi32.NewProc("SetTextColor")
-	procCreateFontW           = gdi32.NewProc("CreateFontW")
+	procDwmSetWindowAttr     = dwmapi.NewProc("DwmSetWindowAttribute")
+	procShowWindow           = user32.NewProc("ShowWindow")
+	procSendMessageW         = user32.NewProc("SendMessageW")
+	procInvalidateRect       = user32.NewProc("InvalidateRect")
+	procBeginPaint           = user32.NewProc("BeginPaint")
+	procEndPaint             = user32.NewProc("EndPaint")
+	procFillRect             = user32.NewProc("FillRect")
+	procDrawTextW            = user32.NewProc("DrawTextW")
+	procGetClientRect        = user32.NewProc("GetClientRect")
+	procAdjustWindowRectEx   = user32.NewProc("AdjustWindowRectEx")
+	procGetSystemMetrics     = user32.NewProc("GetSystemMetrics")
+	procLoadCursorW          = user32.NewProc("LoadCursorW")
+	procSetCursor            = user32.NewProc("SetCursor")
+	procSetWindowTextW       = user32.NewProc("SetWindowTextW")
+	procGetWindowTextW       = user32.NewProc("GetWindowTextW")
+	procGetWindowTextLengthW = user32.NewProc("GetWindowTextLengthW")
+	procGetFocus             = user32.NewProc("GetFocus")
+	procMoveWindow           = user32.NewProc("MoveWindow")
+	procCreateCompatibleDC   = gdi32.NewProc("CreateCompatibleDC")
+	procCreateCompatibleBmp  = gdi32.NewProc("CreateCompatibleBitmap")
+	procDeleteDC             = gdi32.NewProc("DeleteDC")
+	procDeleteObject         = gdi32.NewProc("DeleteObject")
+	procSelectObject         = gdi32.NewProc("SelectObject")
+	procBitBlt               = gdi32.NewProc("BitBlt")
+	procCreateSolidBrush     = gdi32.NewProc("CreateSolidBrush")
+	procSetBkMode            = gdi32.NewProc("SetBkMode")
+	procSetBkColor           = gdi32.NewProc("SetBkColor")
+	procSetTextColor         = gdi32.NewProc("SetTextColor")
+	procCreateFontW          = gdi32.NewProc("CreateFontW")
 )
 
 type rect struct {
@@ -177,7 +181,7 @@ type panelApp struct {
 
 	mu        sync.RWMutex
 	status    *daemon.StatusReport
-	activeTab string // "overview" | "logs" | "defaults"
+	activeTab string // "status" | "logs" | "startup"
 	logTab    string // "service" | "sing-box" | "nodpi"
 	logText   string
 	toast     string
@@ -216,10 +220,13 @@ func RunPanel() error {
 	}
 	defer windows.CloseHandle(hMutex)
 
+	gdipToken := gdipStart()
+	defer gdipShutdown(gdipToken)
+
 	p := &panelApp{
 		client:    daemon.NewClient(daemon.DefaultControlAddr),
 		dpi:       96,
-		activeTab: "overview",
+		activeTab: "status",
 		logTab:    "service",
 		stopCh:    make(chan struct{}),
 	}
@@ -319,15 +326,15 @@ func RunPanel() error {
 }
 
 func (p *panelApp) initResources(hInst windows.Handle) {
-	p.fHero = makeFont("Segoe UI", p.s(22), fwSemiBold)
-	p.fTitle = makeFont("Segoe UI", p.s(15), fwSemiBold)
-	p.fBold = makeFont("Segoe UI", p.s(14), fwSemiBold)
-	p.fBody = makeFont("Segoe UI", p.s(14), fwRegular)
-	p.fSmall = makeFont("Segoe UI", p.s(12), fwRegular)
+	p.fHero = makeFont("Segoe UI Variable Display", p.s(23), fwSemiBold)
+	p.fTitle = makeFont("Segoe UI Variable Text", p.s(15), fwSemiBold)
+	p.fBold = makeFont("Segoe UI Variable Text", p.s(14), fwSemiBold)
+	p.fBody = makeFont("Segoe UI Variable Text", p.s(14), fwRegular)
+	p.fSmall = makeFont("Segoe UI Variable Text", p.s(12), fwRegular)
 	p.fMono = makeFont("Consolas", p.s(13), fwRegular)
 
-	b1, _, _ := procCreateSolidBrush.Call(colBg)
-	b2, _, _ := procCreateSolidBrush.Call(colConsoleBg)
+	b1, _, _ := procCreateSolidBrush.Call(uintptr(bgr(hexInputBg)))
+	b2, _, _ := procCreateSolidBrush.Call(uintptr(bgr(hexConsoleBg)))
 	p.brEditBg = windows.Handle(b1)
 	p.brConsoleBg = windows.Handle(b2)
 
@@ -337,7 +344,7 @@ func (p *panelApp) initResources(hInst windows.Handle) {
 	hAddr, _, _ := procCreateWindowExW.Call(
 		0, uintptr(unsafe.Pointer(editClass)), uintptr(unsafe.Pointer(empty)),
 		wsChild|wsVisible|esAutoHScroll,
-		uintptr(p.s(596)), uintptr(p.s(226)), uintptr(p.s(186)), uintptr(p.s(28)),
+		uintptr(p.s(540)), uintptr(p.s(318)), uintptr(p.s(200)), uintptr(p.s(26)),
 		uintptr(p.hwnd), 2001, uintptr(hInst), 0,
 	)
 	p.addrEdit = windows.Handle(hAddr)
@@ -346,7 +353,7 @@ func (p *panelApp) initResources(hInst windows.Handle) {
 	hLog, _, _ := procCreateWindowExW.Call(
 		0, uintptr(unsafe.Pointer(editClass)), uintptr(unsafe.Pointer(empty)),
 		wsChild|esMultiline|esReadOnly|wsVScroll|esAutoVScroll,
-		uintptr(p.s(222)), uintptr(p.s(112)), uintptr(p.s(656)), uintptr(p.s(446)),
+		uintptr(p.s(226)), uintptr(p.s(116)), uintptr(p.s(644)), uintptr(p.s(438)),
 		uintptr(p.hwnd), 2002, uintptr(hInst), 0,
 	)
 	p.logEdit = windows.Handle(hLog)
@@ -430,7 +437,7 @@ func (p *panelApp) syncChildControls() {
 	initDone := p.addrInit
 	p.mu.RUnlock()
 
-	if tab == "overview" {
+	if tab == "status" {
 		_, _, _ = procShowWindow.Call(uintptr(p.addrEdit), swShow)
 		_, _, _ = procShowWindow.Call(uintptr(p.logEdit), swHide)
 		if st != nil && st.Addr != "" {
@@ -458,7 +465,7 @@ func (p *panelApp) doPost(path string, payload any) {
 		return
 	}
 	p.busy = true
-	p.toast = "Working..."
+	p.toast = "Applying..."
 	p.toastKind = ""
 	p.mu.Unlock()
 	_, _, _ = procInvalidateRect.Call(uintptr(p.hwnd), 0, 0)
@@ -507,13 +514,43 @@ func (p *panelApp) handleClick(x, y int32) {
 	p.mu.RUnlock()
 
 	switch hitID {
-	case "nav-overview":
-		p.setTab("overview")
+	case "nav-status":
+		p.setTab("status")
+	case "nav-tor":
+		p.setTab("tor")
 	case "nav-logs":
 		p.setTab("logs")
 		p.fetchLogsAsync()
-	case "nav-defaults":
-		p.setTab("defaults")
+	case "nav-startup":
+		p.setTab("startup")
+	case "tor-start-stop":
+		if st != nil && st.Tor.Active {
+			p.doPost("/tor/stop", nil)
+		} else {
+			mode := "direct"
+			if st != nil && st.Tor.ExitWant == "proxy" {
+				mode = "proxy"
+			}
+			p.doPost("/tor/exit", map[string]string{"mode": mode})
+		}
+	case "sw-tor-exit":
+		mode := "proxy"
+		if st != nil && st.Tor.Exit == "proxy" {
+			mode = "direct"
+		}
+		p.doPost("/tor/exit", map[string]string{"mode": mode})
+	case "tor-newip":
+		p.doPost("/tor/newip", nil)
+	case "tor-rot-0":
+		p.doPost("/tor/rotate", map[string]int{"seconds": 0})
+	case "tor-rot-30":
+		p.doPost("/tor/rotate", map[string]int{"seconds": 30})
+	case "tor-rot-60":
+		p.doPost("/tor/rotate", map[string]int{"seconds": 60})
+	case "tor-rot-300":
+		p.doPost("/tor/rotate", map[string]int{"seconds": 300})
+	case "log-tor":
+		p.setLogTab("tor")
 	case "hero-btn", "sw-system":
 		mode := "proxy"
 		if st != nil && st.System.Want == "proxy" {
@@ -529,18 +566,22 @@ func (p *panelApp) handleClick(x, y int32) {
 	case "addr-save":
 		addr := strings.TrimSpace(getWinText(p.addrEdit))
 		p.doPost("/addr", map[string]string{"addr": addr})
+	case "sw-def-sys":
+		val := "proxy"
+		if st != nil && st.Defaults.System == "proxy" {
+			val = "normal"
+		}
+		p.doPost("/defaults/set", map[string]string{"key": "system", "value": val})
+	case "sw-def-nodpi":
+		val := "on"
+		if st != nil && st.Defaults.NoDPI == "on" {
+			val = "off"
+		}
+		p.doPost("/defaults/set", map[string]string{"key": "nodpi", "value": val})
 	case "def-save":
 		p.doPost("/defaults/save", nil)
 	case "def-apply":
 		p.doPost("/defaults/apply", nil)
-	case "def-sys-normal":
-		p.doPost("/defaults/set", map[string]string{"key": "system", "value": "normal"})
-	case "def-sys-proxy":
-		p.doPost("/defaults/set", map[string]string{"key": "system", "value": "proxy"})
-	case "def-nodpi-off":
-		p.doPost("/defaults/set", map[string]string{"key": "nodpi", "value": "off"})
-	case "def-nodpi-on":
-		p.doPost("/defaults/set", map[string]string{"key": "nodpi", "value": "on"})
 	case "log-service":
 		p.setLogTab("service")
 	case "log-sing-box":
@@ -594,6 +635,8 @@ func (p *panelApp) paint() {
 
 	dc := windows.Handle(memDC)
 	_, _, _ = procSetBkMode.Call(uintptr(dc), transparentBk)
+	g := newGdipCanvas(dc)
+	defer g.Close()
 
 	p.mu.RLock()
 	st := p.status
@@ -606,232 +649,206 @@ func (p *panelApp) paint() {
 
 	p.hits = p.hits[:0]
 
-	// Main background + sidebar
-	fillSolid(dc, rect{0, 0, w, h}, colBg)
-	sideW := p.s(200)
-	fillSolid(dc, rect{0, 0, sideW, h}, colSidebar)
-	fillSolid(dc, rect{sideW - 1, 0, sideW, h}, colBorder)
+	// Canvas & sidebar
+	fillSolid(dc, rect{0, 0, w, h}, bgr(hexBg))
+	sideW := p.s(192)
+	fillSolid(dc, rect{0, 0, sideW, h}, bgr(hexSidebar))
+	fillSolid(dc, rect{sideW - 1, 0, sideW, h}, bgr(hexBorder))
 
-	// Brand header
-	dotCol := uint32(colDim)
-	svcLabel := "Service offline"
+	// Sidebar brand
+	dotHex := uint32(hexDim)
+	svcSub := "Offline"
 	if st != nil && st.ServiceRunning {
-		svcLabel = "Service running"
+		svcSub = "Service active"
 		if st.System.Tunnel || st.NoDPI.Active {
-			dotCol = colAccent
+			dotHex = hexGreen
 		} else if st.System.Want == "proxy" {
-			dotCol = colWarn
+			dotHex = hexAmber
 		}
 	} else {
-		dotCol = colDanger
+		dotHex = hexRed
 	}
-	drawRoundBox(dc, rect{p.s(16), p.s(18), p.s(44), p.s(46)}, p.s(7), colSurface2, colBorderHi)
-	drawCircle(dc, p.s(25), p.s(27), p.s(10), dotCol)
-	drawText(dc, "SupsNetwork", rect{p.s(54), p.s(16), sideW - p.s(10), p.s(34)}, p.fBold, colText, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, svcLabel, rect{p.s(54), p.s(33), sideW - p.s(10), p.s(48)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	fillSolid(dc, rect{p.s(14), p.s(60), sideW - p.s(14), p.s(61)}, colBorder)
+	g.Circle(float32(p.s(20)), float32(p.s(27)), float32(p.s(9)), argb(dotHex, 255))
+	drawText(dc, "SupsNetwork", rect{p.s(38), p.s(18), sideW - p.s(12), p.s(36)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, svcSub, rect{p.s(38), p.s(35), sideW - p.s(12), p.s(50)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
 
-	// Sidebar navigation
+	// Navigation rail (Windows 11 Settings style with subtle 3px left bar)
 	navs := []struct {
 		id, tab, label string
 	}{
-		{"nav-overview", "overview", "Overview"},
+		{"nav-status", "status", "Connection"},
+		{"nav-tor", "tor", "Tor"},
 		{"nav-logs", "logs", "Logs"},
-		{"nav-defaults", "defaults", "Boot Defaults"},
+		{"nav-startup", "startup", "Startup"},
 	}
 	for i, n := range navs {
-		y := p.s(74 + int32(i)*38)
-		rc := rect{p.s(12), y, sideW - p.s(12), y + p.s(32)}
+		y := p.s(76 + int32(i)*40)
+		rc := rect{p.s(12), y, sideW - p.s(12), y + p.s(34)}
 		p.hits = append(p.hits, hitItem{id: n.id, rc: rc})
-		bg := uint32(colSidebar)
-		bd := uint32(colSidebar)
-		tc := uint32(colMuted)
 		if tab == n.tab {
-			bg, bd, tc = colSurface2, colBorder, colText
-		} else if hoverID == n.id {
-			bg, bd, tc = colSurface, colSurface, colText
-		}
-		drawRoundBox(dc, rc, p.s(6), bg, bd)
-		drawText(dc, n.label, rect{rc.left + p.s(12), rc.top, rc.right - p.s(8), rc.bottom}, p.fBody, tc, dtLeft|dtVCenter|dtSingleLine)
-	}
-
-	// Sidebar bottom meta
-	fillSolid(dc, rect{p.s(14), h - p.s(92), sideW - p.s(14), h - p.s(91)}, colBorder)
-	sysVal, ndVal, protoVal := "-", "-", "-"
-	if st != nil && st.ServiceRunning {
-		if st.System.Tunnel {
-			sysVal = "proxy"
-			if st.System.UDP {
-				protoVal = "SOCKS5+UDP"
-			} else {
-				protoVal = "HTTP"
+			g.RoundRect(rc, float32(p.s(6)), argb(hexSurface, 255), 0, 0)
+			bar := rect{rc.left + p.s(2), rc.top + p.s(8), rc.left + p.s(5), rc.bottom - p.s(8)}
+			g.RoundRect(bar, float32(p.s(2)), argb(hexPrimaryBtn, 255), 0, 0)
+			drawText(dc, n.label, rect{rc.left + p.s(16), rc.top, rc.right - p.s(8), rc.bottom}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+		} else {
+			if hoverID == n.id {
+				g.RoundRect(rc, float32(p.s(6)), argb(hexSurface, 140), 0, 0)
 			}
-		} else {
-			sysVal = st.System.Want
-			protoVal = "direct"
-		}
-		if st.NoDPI.Active {
-			ndVal = "on"
-		} else {
-			ndVal = "off"
+			drawText(dc, n.label, rect{rc.left + p.s(16), rc.top, rc.right - p.s(8), rc.bottom}, p.fBody, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
 		}
 	}
-	drawKV(dc, rect{p.s(16), h - p.s(82), sideW - p.s(16), h - p.s(62)}, "System", sysVal, p.fSmall, p.fMono)
-	drawKV(dc, rect{p.s(16), h - p.s(58), sideW - p.s(16), h - p.s(38)}, "NoDPI", ndVal, p.fSmall, p.fMono)
-	drawKV(dc, rect{p.s(16), h - p.s(34), sideW - p.s(16), h - p.s(14)}, "Transport", protoVal, p.fSmall, p.fMono)
 
-	// Topbar
-	topH := p.s(48)
-	fillSolid(dc, rect{sideW, topH - 1, w, topH}, colBorder)
-	viewTitle := "Overview"
-	if tab == "logs" {
-		viewTitle = "Logs"
-	} else if tab == "defaults" {
-		viewTitle = "Boot Defaults"
-	}
-	drawText(dc, viewTitle, rect{sideW + p.s(22), 0, sideW + p.s(220), topH}, p.fTitle, colText, dtLeft|dtVCenter|dtSingleLine)
-	if toast != "" {
-		tc := uint32(colMuted)
-		switch toastKind {
-		case "ok":
-			tc = colAccent
-		case "warn":
-			tc = colWarn
-		case "err":
-			tc = colDanger
+	// Sidebar footer
+	fillSolid(dc, rect{p.s(16), h - p.s(68), sideW - p.s(16), h - p.s(67)}, bgr(hexBorder))
+	protoText := "Direct"
+	if st != nil && st.System.Tunnel {
+		if st.System.UDP {
+			protoText = "SOCKS5 + UDP"
+		} else {
+			protoText = "HTTP"
 		}
-		drawText(dc, toast, rect{sideW + p.s(230), 0, w - p.s(22), topH}, p.fSmall, tc, dtRight|dtVCenter|dtSingleLine|dtEndEllipsis)
 	}
+	drawText(dc, "Transport", rect{p.s(18), h - p.s(56), sideW - p.s(16), h - p.s(40)}, p.fSmall, bgr(hexDim), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, protoText, rect{p.s(18), h - p.s(38), sideW - p.s(16), h - p.s(20)}, p.fMono, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+
+	// Main workspace content
+	padX := p.s(28)
+	left := sideW + padX
+	right := w - padX
 
 	switch tab {
-	case "overview":
-		p.paintOverview(dc, sideW, topH, w, h, st, hoverID)
+	case "status":
+		p.paintStatusView(dc, g, left, right, h, st, toast, toastKind, hoverID)
+	case "tor":
+		p.paintTorView(dc, g, left, right, h, st, toast, toastKind, hoverID)
 	case "logs":
-		p.paintLogs(dc, sideW, topH, w, logTab, hoverID)
-	case "defaults":
-		p.paintDefaults(dc, sideW, topH, w, st, hoverID)
+		p.paintLogsView(dc, g, left, right, h, logTab, toast, toastKind, hoverID)
+	case "startup":
+		p.paintStartupView(dc, g, left, right, st, toast, toastKind, hoverID)
 	}
 
 	_, _, _ = procBitBlt.Call(hdc, 0, 0, uintptr(w), uintptr(h), memDC, 0, 0, srccopy)
 }
 
-func (p *panelApp) paintOverview(dc windows.Handle, sideW, topH, w, h int32, st *daemon.StatusReport, hoverID string) {
-	pad := p.s(20)
-	left := sideW + pad
-	right := w - pad
-
-	// Hero card
-	heroRc := rect{left, topH + p.s(16), right, topH + p.s(118)}
-	drawRoundBox(dc, heroRc, p.s(10), colSurface, colBorder)
-
-	heroTitle := "Service Offline"
-	heroSub := "Start the SupsNetworkController Windows service to control the tunnel."
-	btnLabel := "Connect Proxy"
-	btnBg, btnBd, btnFg := uint32(colAccent), uint32(colAccent), uint32(colAccentText)
-	tag1, tag1Ok := "", false
-	tag2, tag2Ok := "", false
-	tag3, tag3Ok := "NoDPI Off", false
+func (p *panelApp) paintStatusView(dc windows.Handle, g *gdipCanvas, left, right, h int32, st *daemon.StatusReport, toast, toastKind, hoverID string) {
+	// Clean header (no heavy box)
+	title := "Service Offline"
+	sub := "Start the SupsNetworkController service to manage the tunnel."
+	btnLabel := "Connect"
+	btnDanger := false
+	dotHex := uint32(hexRed)
 
 	if st != nil && st.ServiceRunning {
 		if st.System.Tunnel {
-			heroTitle = "Connected via Proxy"
-			heroSub = "System traffic is routed through " + st.Addr
-			btnLabel = "Disconnect"
-			btnBg, btnBd, btnFg = colDangerBg, colDanger, colDanger
+			dotHex = hexGreen
+			title = "Connected via Proxy"
+			proto := "HTTP"
 			if st.System.UDP {
-				tag1 = "SOCKS5 + UDP"
-			} else {
-				tag1 = "HTTP CONNECT"
+				proto = "SOCKS5 + UDP"
 			}
-			tag1Ok = true
-			tag2, tag2Ok = "DoT 1.1.1.1", true
-		} else if st.System.Want == "proxy" {
-			heroTitle = "Waiting for Proxy"
-			heroSub = "Proxy unreachable; watchdog retries every 5s."
-			btnLabel = "Switch to Normal"
-			btnBg, btnBd, btnFg = colSurface2, colBorderHi, colText
-			tag1 = "Waiting"
-		} else {
+			nd := "NoDPI off"
 			if st.NoDPI.Active {
-				heroTitle = "Direct + NoDPI"
-				heroSub = "Proxy off; TCP/443 uses TLS ClientHello splitting."
-			} else {
-				heroTitle = "Direct Connection"
-				heroSub = "All traffic uses the default Windows interface."
+				nd = "NoDPI on"
 			}
-		}
-		if st.NoDPI.Active {
-			tag3, tag3Ok = "NoDPI Active", true
+			sub = fmt.Sprintf("%s  ·  %s  ·  DoT 1.1.1.1  ·  %s", st.Addr, proto, nd)
+			btnLabel = "Disconnect"
+			btnDanger = true
+		} else if st.System.Want == "proxy" {
+			dotHex = hexAmber
+			title = "Waiting for Proxy"
+			sub = fmt.Sprintf("%s is unreachable — retrying every 5s", st.Addr)
+			btnLabel = "Use Direct"
+		} else if st.NoDPI.Active {
+			dotHex = hexGreen
+			title = "Direct + NoDPI"
+			sub = "Proxy off  ·  TCP/443 TLS ClientHello split active"
+			btnLabel = "Connect Proxy"
+		} else {
+			dotHex = hexDim
+			title = "Direct Connection"
+			sub = "Traffic uses the default Windows interface"
+			btnLabel = "Connect Proxy"
 		}
 	}
 
-	drawText(dc, heroTitle, rect{heroRc.left + p.s(18), heroRc.top + p.s(12), heroRc.right - p.s(160), heroRc.top + p.s(38)}, p.fHero, colText, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, heroSub, rect{heroRc.left + p.s(18), heroRc.top + p.s(40), heroRc.right - p.s(160), heroRc.top + p.s(58)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+	g.Circle(float32(left), float32(p.s(36)), float32(p.s(10)), argb(dotHex, 255))
+	drawText(dc, title, rect{left + p.s(20), p.s(24), right - p.s(146), p.s(54)}, p.fHero, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, sub, rect{left + p.s(20), p.s(56), right - p.s(146), p.s(74)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
-	tx := heroRc.left + p.s(18)
-	ty := heroRc.top + p.s(68)
-	for _, tg := range []struct {
-		s  string
-		ok bool
-	}{{tag1, tag1Ok}, {tag2, tag2Ok}, {tag3, tag3Ok}} {
-		if tg.s == "" {
-			continue
-		}
-		tw := p.s(int32(len(tg.s))*7 + 20)
-		trc := rect{tx, ty, tx + tw, ty + p.s(22)}
-		bg, bd, fg := uint32(colSurface2), uint32(colBorder), uint32(colMuted)
-		if tg.ok {
-			bg, bd, fg = colAccentBg, colAccent, colAccent
-		}
-		drawRoundBox(dc, trc, p.s(5), bg, bd)
-		drawText(dc, tg.s, trc, p.fSmall, fg, dtCenter|dtVCenter|dtSingleLine)
-		tx += tw + p.s(8)
-	}
-
-	heroBtn := rect{heroRc.right - p.s(146), heroRc.top + p.s(33), heroRc.right - p.s(18), heroRc.top + p.s(69)}
+	heroBtn := rect{right - p.s(132), p.s(30), right, p.s(66)}
 	p.hits = append(p.hits, hitItem{id: "hero-btn", rc: heroBtn})
-	if hoverID == "hero-btn" && btnBg == colSurface2 {
-		btnBg = colHover
+	if btnDanger {
+		bg := uint32(hexRedBg)
+		if hoverID == "hero-btn" {
+			bg = 0x3A2226
+		}
+		g.RoundRect(heroBtn, float32(p.s(7)), argb(bg, 255), argb(hexRedBorder, 255), 1)
+		drawText(dc, btnLabel, heroBtn, p.fBold, bgr(hexRed), dtCenter|dtVCenter|dtSingleLine)
+	} else {
+		bg := uint32(hexPrimaryBtn)
+		if hoverID == "hero-btn" {
+			bg = hexPrimaryHov
+		}
+		g.RoundRect(heroBtn, float32(p.s(7)), argb(bg, 255), 0, 0)
+		drawText(dc, btnLabel, heroBtn, p.fBold, bgr(hexPrimaryInk), dtCenter|dtVCenter|dtSingleLine)
 	}
-	drawRoundBox(dc, heroBtn, p.s(7), btnBg, btnBd)
-	drawText(dc, btnLabel, heroBtn, p.fBold, btnFg, dtCenter|dtVCenter|dtSingleLine)
 
-	// Two columns below hero
-	colTop := heroRc.bottom + p.s(14)
-	colBot := h - pad
-	gap := p.s(14)
-	leftW := (right - left - gap) * 53 / 100
-	leftCard := rect{left, colTop, left + leftW, colBot}
-	rightCard := rect{left + leftW + gap, colTop, right, colBot}
-
-	drawRoundBox(dc, leftCard, p.s(10), colSurface, colBorder)
-	drawRoundBox(dc, rightCard, p.s(10), colSurface, colBorder)
-
-	// Left card: Tunnel & Bypass
-	drawText(dc, "TUNNEL & BYPASS", rect{leftCard.left + p.s(16), leftCard.top + p.s(14), leftCard.right - p.s(16), leftCard.top + p.s(30)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
+	// Unified Settings list (Windows 11 Fluent style: one clean surface, hairline dividers)
+	listTop := p.s(102)
+	rowH := p.s(76)
+	listBot := listTop + rowH*3
+	g.RoundRect(rect{left, listTop, right, listBot}, float32(p.s(10)), argb(hexSurface, 255), argb(hexBorder, 255), 1)
 
 	sysOn := st != nil && st.System.Want == "proxy"
 	ndOn := st != nil && st.NoDPI.Want == "on"
 
-	r1Top := leftCard.top + p.s(42)
-	drawText(dc, "System Proxy Tunnel", rect{leftCard.left + p.s(16), r1Top, leftCard.right - p.s(72), r1Top + p.s(20)}, p.fBold, colText, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Route all TCP/UDP via WinTun", rect{leftCard.left + p.s(16), r1Top + p.s(20), leftCard.right - p.s(72), r1Top + p.s(36)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	sw1 := rect{leftCard.right - p.s(60), r1Top + p.s(6), leftCard.right - p.s(16), r1Top + p.s(30)}
+	// Row 1: System Tunnel
+	r1 := rect{left, listTop, right, listTop + rowH}
+	drawText(dc, "System Proxy Tunnel", rect{r1.left + p.s(20), r1.top + p.s(16), r1.right - p.s(90), r1.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Route all TCP and UDP traffic through WinTun with DNS over TLS", rect{r1.left + p.s(20), r1.top + p.s(39), r1.right - p.s(90), r1.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw1 := rect{r1.right - p.s(66), r1.top + p.s(26), r1.right - p.s(20), r1.top + p.s(50)}
 	p.hits = append(p.hits, hitItem{id: "sw-system", rc: sw1})
-	drawSwitch(dc, sw1, sysOn)
+	drawSmoothSwitch(g, sw1, sysOn, hoverID == "sw-system")
 
-	fillSolid(dc, rect{leftCard.left + p.s(16), r1Top + p.s(46), leftCard.right - p.s(16), r1Top + p.s(47)}, colBorder)
+	fillSolid(dc, rect{left + p.s(20), r1.bottom - 1, right - p.s(20), r1.bottom}, bgr(hexBorder))
 
-	r2Top := r1Top + p.s(58)
-	drawText(dc, "NoDPI (TLS Split)", rect{leftCard.left + p.s(16), r2Top, leftCard.right - p.s(72), r2Top + p.s(20)}, p.fBold, colText, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Split ClientHello on TCP/443", rect{leftCard.left + p.s(16), r2Top + p.s(20), leftCard.right - p.s(72), r2Top + p.s(36)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	sw2 := rect{leftCard.right - p.s(60), r2Top + p.s(6), leftCard.right - p.s(16), r2Top + p.s(30)}
+	// Row 2: NoDPI
+	r2 := rect{left, listTop + rowH, right, listTop + rowH*2}
+	drawText(dc, "NoDPI (TLS ClientHello Split)", rect{r2.left + p.s(20), r2.top + p.s(16), r2.right - p.s(90), r2.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Split TLS records on TCP/443 for Discord and auto-learn blocked hosts", rect{r2.left + p.s(20), r2.top + p.s(39), r2.right - p.s(90), r2.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw2 := rect{r2.right - p.s(66), r2.top + p.s(26), r2.right - p.s(20), r2.top + p.s(50)}
 	p.hits = append(p.hits, hitItem{id: "sw-nodpi", rc: sw2})
-	drawSwitch(dc, sw2, ndOn)
+	drawSmoothSwitch(g, sw2, ndOn, hoverID == "sw-nodpi")
 
-	fillSolid(dc, rect{leftCard.left + p.s(16), r2Top + p.s(48), leftCard.right - p.s(16), r2Top + p.s(49)}, colBorder)
+	fillSolid(dc, rect{left + p.s(20), r2.bottom - 1, right - p.s(20), r2.bottom}, bgr(hexBorder))
 
-	sbPID, ndPID, upStr := "-", "-", "-"
+	// Row 3: Upstream Proxy Address
+	r3 := rect{left, listTop + rowH*2, right, listBot}
+	reachTxt, reachCol := "Not configured", bgr(hexMuted)
+	if st != nil && st.Addr != "" {
+		if st.ProxyReachable {
+			reachTxt, reachCol = "Reachable", bgr(hexGreen)
+		} else {
+			reachTxt, reachCol = "Unreachable", bgr(hexRed)
+		}
+	}
+	drawText(dc, "Proxy Endpoint", rect{r3.left + p.s(20), r3.top + p.s(16), r3.left + p.s(240), r3.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, reachTxt, rect{r3.left + p.s(20), r3.top + p.s(39), r3.left + p.s(240), r3.top + p.s(58)}, p.fSmall, reachCol, dtLeft|dtVCenter|dtSingleLine)
+
+	editBox := rect{r3.right - p.s(296), r3.top + p.s(20), r3.right - p.s(94), r3.top + p.s(56)}
+	g.RoundRect(editBox, float32(p.s(6)), argb(hexInputBg, 255), argb(hexBorderHi, 255), 1)
+	_, _, _ = procMoveWindow.Call(uintptr(p.addrEdit), uintptr(editBox.left+p.s(10)), uintptr(editBox.top+p.s(8)), uintptr(editBox.right-editBox.left-p.s(20)), uintptr(editBox.bottom-editBox.top-p.s(14)), 1)
+
+	saveBtn := rect{r3.right - p.s(84), editBox.top, r3.right - p.s(20), editBox.bottom}
+	p.hits = append(p.hits, hitItem{id: "addr-save", rc: saveBtn})
+	drawFlatBtn(dc, g, saveBtn, "Save", p.fBold, hoverID == "addr-save", false)
+
+	// Quiet telemetry strip below
+	telTop := listBot + p.s(22)
+	telBot := telTop + p.s(76)
+	g.RoundRect(rect{left, telTop, right, telBot}, float32(p.s(10)), argb(hexSurface, 255), argb(hexBorder, 255), 1)
+
+	sbPID, ndPID, defTxt := "-", "-", "normal / off"
 	if st != nil {
 		if st.System.PID > 0 {
 			sbPID = fmt.Sprintf("%d", st.System.PID)
@@ -839,205 +856,249 @@ func (p *panelApp) paintOverview(dc windows.Handle, sideW, topH, w, h int32, st 
 		if st.NoDPI.PID > 0 {
 			ndPID = fmt.Sprintf("%d", st.NoDPI.PID)
 		}
-		if st.NoDPI.Active {
-			if st.NoDPI.Upstream != "" {
-				upStr = st.NoDPI.Upstream
-			} else {
-				upStr = "direct"
-			}
-		}
+		defTxt = fmt.Sprintf("%s / %s", st.Defaults.System, st.Defaults.NoDPI)
 	}
-	ky := r2Top + p.s(60)
-	for _, kv := range [][2]string{
-		{"WinTun Adapter", "SupsNetTun"},
-		{"DNS Resolver", "1.1.1.1:853 (DoT)"},
+	cols := [][2]string{
+		{"Adapter", "SupsNetTun"},
+		{"DNS", "1.1.1.1:853"},
 		{"sing-box PID", sbPID},
-		{"NoDPI Relay PID", ndPID},
-		{"Relay Upstream", upStr},
-	} {
-		drawKV(dc, rect{leftCard.left + p.s(16), ky, leftCard.right - p.s(16), ky + p.s(22)}, kv[0], kv[1], p.fSmall, p.fMono)
-		ky += p.s(26)
+		{"NoDPI PID", ndPID},
+		{"Boot Defaults", defTxt},
 	}
-
-	// Right card: Upstream Proxy + Boot Defaults
-	drawText(dc, "UPSTREAM PROXY", rect{rightCard.left + p.s(16), rightCard.top + p.s(14), rightCard.right - p.s(100), rightCard.top + p.s(30)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	reachTxt, reachCol := "Not set", uint32(colMuted)
-	if st != nil && st.Addr != "" {
-		if st.ProxyReachable {
-			reachTxt, reachCol = "Reachable", colAccent
-		} else {
-			reachTxt, reachCol = "Unreachable", colDanger
+	colW := (right - left - p.s(32)) / int32(len(cols))
+	for i, c := range cols {
+		cx := left + p.s(16) + int32(i)*colW
+		if i > 0 {
+			fillSolid(dc, rect{cx - p.s(8), telTop + p.s(18), cx - p.s(7), telBot - p.s(18)}, bgr(hexBorder))
 		}
+		drawText(dc, c[0], rect{cx, telTop + p.s(16), cx + colW - p.s(12), telTop + p.s(34)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+		drawText(dc, c[1], rect{cx, telTop + p.s(38), cx + colW - p.s(12), telTop + p.s(58)}, p.fMono, bgr(hexText), dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 	}
-	drawText(dc, reachTxt, rect{rightCard.right - p.s(105), rightCard.top + p.s(14), rightCard.right - p.s(16), rightCard.top + p.s(30)}, p.fSmall, reachCol, dtRight|dtVCenter|dtSingleLine)
 
-	// Border around native EDIT control + Save button
-	editBox := rect{rightCard.left + p.s(16), rightCard.top + p.s(42), rightCard.right - p.s(86), rightCard.top + p.s(76)}
-	drawRoundBox(dc, editBox, p.s(6), colBg, colBorderHi)
-	_, _, _ = procMoveWindow.Call(uintptr(p.addrEdit), uintptr(editBox.left+p.s(8)), uintptr(editBox.top+p.s(7)), uintptr(editBox.right-editBox.left-p.s(16)), uintptr(editBox.bottom-editBox.top-p.s(12)), 1)
-
-	saveBtn := rect{rightCard.right - p.s(78), editBox.top, rightCard.right - p.s(16), editBox.bottom}
-	p.hits = append(p.hits, hitItem{id: "addr-save", rc: saveBtn})
-	drawRoundBox(dc, saveBtn, p.s(6), colAccent, colAccent)
-	drawText(dc, "Save", saveBtn, p.fBold, colAccentText, dtCenter|dtVCenter|dtSingleLine)
-
-	drawText(dc, "SOCKS5 UDP is detected automatically;", rect{rightCard.left + p.s(16), editBox.bottom + p.s(10), rightCard.right - p.s(16), editBox.bottom + p.s(26)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "falls back to HTTP CONNECT otherwise.", rect{rightCard.left + p.s(16), editBox.bottom + p.s(26), rightCard.right - p.s(16), editBox.bottom + p.s(42)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-
-	// Boot defaults summary in right card
-	divY := rightCard.bottom - p.s(154)
-	fillSolid(dc, rect{rightCard.left + p.s(16), divY, rightCard.right - p.s(16), divY + 1}, colBorder)
-	drawText(dc, "SAVED BOOT DEFAULTS", rect{rightCard.left + p.s(16), divY + p.s(14), rightCard.right - p.s(16), divY + p.s(30)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-
-	defSys, defND := "-", "-"
-	if st != nil {
-		defSys = st.Defaults.System
-		defND = st.Defaults.NoDPI
-	}
-	drawKV(dc, rect{rightCard.left + p.s(16), divY + p.s(38), rightCard.right - p.s(16), divY + p.s(60)}, "Default Mode", defSys, p.fSmall, p.fMono)
-	drawKV(dc, rect{rightCard.left + p.s(16), divY + p.s(64), rightCard.right - p.s(16), divY + p.s(86)}, "Default NoDPI", defND, p.fSmall, p.fMono)
-
-	btnY := rightCard.bottom - p.s(48)
-	halfW := (rightCard.right - rightCard.left - p.s(40)) / 2
-	bSave := rect{rightCard.left + p.s(16), btnY, rightCard.left + p.s(16) + halfW, btnY + p.s(32)}
-	bApply := rect{bSave.right + p.s(8), btnY, rightCard.right - p.s(16), btnY + p.s(32)}
-	p.hits = append(p.hits, hitItem{id: "def-save", rc: bSave}, hitItem{id: "def-apply", rc: bApply})
-	drawBtn(dc, bSave, "Save Current", p.fSmall, hoverID == "def-save", false)
-	drawBtn(dc, bApply, "Apply Saved", p.fSmall, hoverID == "def-apply", false)
+	// Bottom feedback line
+	p.paintToast(dc, left, right, h-p.s(38), toast, toastKind)
 }
 
-func (p *panelApp) paintLogs(dc windows.Handle, sideW, topH, w int32, logTab, hoverID string) {
-	left := sideW + p.s(20)
-	y := topH + p.s(16)
+func (p *panelApp) paintLogsView(dc windows.Handle, g *gdipCanvas, left, right, h int32, logTab, toast, toastKind, hoverID string) {
+	drawText(dc, "Logs", rect{left, p.s(22), left + p.s(160), p.s(54)}, p.fHero, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	p.paintToast(dc, left+p.s(170), right, p.s(32), toast, toastKind)
+
+	y := p.s(66)
 	tabs := []struct {
 		id, name, label string
 	}{
 		{"log-service", "service", "Service"},
 		{"log-sing-box", "sing-box", "sing-box"},
 		{"log-nodpi", "nodpi", "NoDPI Relay"},
+		{"log-tor", "tor", "Tor"},
 	}
 	tx := left
 	for _, tb := range tabs {
-		tw := p.s(96)
-		rc := rect{tx, y, tx + tw, y + p.s(30)}
+		tw := p.s(98)
+		rc := rect{tx, y, tx + tw, y + p.s(32)}
 		p.hits = append(p.hits, hitItem{id: tb.id, rc: rc})
-		drawBtn(dc, rc, tb.label, p.fSmall, hoverID == tb.id, logTab == tb.name)
+		drawFlatBtn(dc, g, rc, tb.label, p.fSmall, hoverID == tb.id, logTab == tb.name)
 		tx += tw + p.s(8)
 	}
-	refRc := rect{w - p.s(106), y, w - p.s(20), y + p.s(30)}
+	refRc := rect{right - p.s(86), y, right, y + p.s(32)}
 	p.hits = append(p.hits, hitItem{id: "log-refresh", rc: refRc})
-	drawBtn(dc, refRc, "Refresh", p.fSmall, hoverID == "log-refresh", false)
+	drawFlatBtn(dc, g, refRc, "Refresh", p.fSmall, hoverID == "log-refresh", false)
 
-	boxRc := rect{left, y + p.s(42), w - p.s(20), p.s(panelH) - p.s(20)}
-	drawRoundBox(dc, boxRc, p.s(8), colConsoleBg, colBorder)
-	_, _, _ = procMoveWindow.Call(uintptr(p.logEdit), uintptr(boxRc.left+p.s(8)), uintptr(boxRc.top+p.s(8)), uintptr(boxRc.right-boxRc.left-p.s(16)), uintptr(boxRc.bottom-boxRc.top-p.s(16)), 1)
+	boxRc := rect{left, y + p.s(44), right, h - p.s(24)}
+	g.RoundRect(boxRc, float32(p.s(8)), argb(hexConsoleBg, 255), argb(hexBorder, 255), 1)
+	_, _, _ = procMoveWindow.Call(uintptr(p.logEdit), uintptr(boxRc.left+p.s(10)), uintptr(boxRc.top+p.s(10)), uintptr(boxRc.right-boxRc.left-p.s(20)), uintptr(boxRc.bottom-boxRc.top-p.s(20)), 1)
 }
 
-func (p *panelApp) paintDefaults(dc windows.Handle, sideW, topH, w int32, st *daemon.StatusReport, hoverID string) {
-	left := sideW + p.s(20)
-	right := w - p.s(20)
-	y := topH + p.s(18)
-	gap := p.s(14)
-	cw := (right - left - gap) / 2
+func (p *panelApp) paintStartupView(dc windows.Handle, g *gdipCanvas, left, right int32, st *daemon.StatusReport, toast, toastKind, hoverID string) {
+	drawText(dc, "Startup Defaults", rect{left, p.s(22), right - p.s(160), p.s(54)}, p.fHero, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Applied automatically when the Windows service starts.", rect{left, p.s(56), right, p.s(74)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
 
-	c1 := rect{left, y, left + cw, y + p.s(132)}
-	c2 := rect{c1.right + gap, y, right, y + p.s(132)}
-	drawRoundBox(dc, c1, p.s(10), colSurface, colBorder)
-	drawRoundBox(dc, c2, p.s(10), colSurface, colBorder)
+	listTop := p.s(98)
+	rowH := p.s(76)
+	listBot := listTop + rowH*2
+	g.RoundRect(rect{left, listTop, right, listBot}, float32(p.s(10)), argb(hexSurface, 255), argb(hexBorder, 255), 1)
 
-	drawText(dc, "ON BOOT: SYSTEM MODE", rect{c1.left + p.s(16), c1.top + p.s(14), c1.right - p.s(16), c1.top + p.s(30)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Applied when the Windows service starts.", rect{c1.left + p.s(16), c1.top + p.s(34), c1.right - p.s(16), c1.top + p.s(52)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
+	defProxy := st != nil && st.Defaults.System == "proxy"
+	defNoDPI := st != nil && st.Defaults.NoDPI == "on"
 
-	drawText(dc, "ON BOOT: NODPI", rect{c2.left + p.s(16), c2.top + p.s(14), c2.right - p.s(16), c2.top + p.s(30)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Start TLS ClientHello split automatically.", rect{c2.left + p.s(16), c2.top + p.s(34), c2.right - p.s(16), c2.top + p.s(52)}, p.fSmall, colMuted, dtLeft|dtVCenter|dtSingleLine)
+	r1 := rect{left, listTop, right, listTop + rowH}
+	drawText(dc, "Start with System Proxy", rect{r1.left + p.s(20), r1.top + p.s(16), r1.right - p.s(90), r1.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Enable transparent proxy tunnel on boot when the proxy answers", rect{r1.left + p.s(20), r1.top + p.s(39), r1.right - p.s(90), r1.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw1 := rect{r1.right - p.s(66), r1.top + p.s(26), r1.right - p.s(20), r1.top + p.s(50)}
+	p.hits = append(p.hits, hitItem{id: "sw-def-sys", rc: sw1})
+	drawSmoothSwitch(g, sw1, defProxy, hoverID == "sw-def-sys")
 
-	bw := (cw - p.s(40)) / 2
-	defSysNormal := st == nil || st.Defaults.System != "proxy"
-	defNoDPIOn := st != nil && st.Defaults.NoDPI == "on"
+	fillSolid(dc, rect{left + p.s(20), r1.bottom - 1, right - p.s(20), r1.bottom}, bgr(hexBorder))
 
-	bSN := rect{c1.left + p.s(16), c1.top + p.s(76), c1.left + p.s(16) + bw, c1.top + p.s(110)}
-	bSP := rect{bSN.right + p.s(8), c1.top + p.s(76), c1.right - p.s(16), c1.top + p.s(110)}
-	p.hits = append(p.hits, hitItem{id: "def-sys-normal", rc: bSN}, hitItem{id: "def-sys-proxy", rc: bSP})
-	drawBtn(dc, bSN, "Normal", p.fBody, hoverID == "def-sys-normal", defSysNormal)
-	drawBtn(dc, bSP, "Proxy", p.fBody, hoverID == "def-sys-proxy", !defSysNormal)
+	r2 := rect{left, listTop + rowH, right, listBot}
+	drawText(dc, "Start with NoDPI", rect{r2.left + p.s(20), r2.top + p.s(16), r2.right - p.s(90), r2.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Launch the TLS ClientHello split relay automatically on boot", rect{r2.left + p.s(20), r2.top + p.s(39), r2.right - p.s(90), r2.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw2 := rect{r2.right - p.s(66), r2.top + p.s(26), r2.right - p.s(20), r2.top + p.s(50)}
+	p.hits = append(p.hits, hitItem{id: "sw-def-nodpi", rc: sw2})
+	drawSmoothSwitch(g, sw2, defNoDPI, hoverID == "sw-def-nodpi")
 
-	bNO := rect{c2.left + p.s(16), c2.top + p.s(76), c2.left + p.s(16) + bw, c2.top + p.s(110)}
-	bN1 := rect{bNO.right + p.s(8), c2.top + p.s(76), c2.right - p.s(16), c2.top + p.s(110)}
-	p.hits = append(p.hits, hitItem{id: "def-nodpi-off", rc: bNO}, hitItem{id: "def-nodpi-on", rc: bN1})
-	drawBtn(dc, bNO, "Off", p.fBody, hoverID == "def-nodpi-off", !defNoDPIOn)
-	drawBtn(dc, bN1, "On", p.fBody, hoverID == "def-nodpi-on", defNoDPIOn)
-
-	actY := c1.bottom + p.s(18)
-	bSave := rect{left, actY, left + p.s(190), actY + p.s(36)}
-	bApply := rect{bSave.right + p.s(10), actY, bSave.right + p.s(210), actY + p.s(36)}
+	actY := listBot + p.s(20)
+	bSave := rect{left, actY, left + p.s(176), actY + p.s(36)}
+	bApply := rect{bSave.right + p.s(10), actY, bSave.right + p.s(154), actY + p.s(36)}
 	p.hits = append(p.hits, hitItem{id: "def-save", rc: bSave}, hitItem{id: "def-apply", rc: bApply})
-	drawBtn(dc, bSave, "Save Current Live State", p.fBody, hoverID == "def-save", false)
-	drawRoundBox(dc, bApply, p.s(7), colAccent, colAccent)
-	drawText(dc, "Apply Saved Defaults Now", bApply, p.fBold, colAccentText, dtCenter|dtVCenter|dtSingleLine)
+	drawFlatBtn(dc, g, bSave, "Save Current State", p.fBody, hoverID == "def-save", false)
+	bg := uint32(hexPrimaryBtn)
+	if hoverID == "def-apply" {
+		bg = hexPrimaryHov
+	}
+	g.RoundRect(bApply, float32(p.s(7)), argb(bg, 255), 0, 0)
+	drawText(dc, "Apply Now", bApply, p.fBold, bgr(hexPrimaryInk), dtCenter|dtVCenter|dtSingleLine)
+
+	p.paintToast(dc, left, right, actY+p.s(54), toast, toastKind)
 }
 
-func drawBtn(dc windows.Handle, rc rect, label string, font windows.Handle, hover, selected bool) {
-	bg, bd, fg := uint32(colSurface2), uint32(colBorderHi), uint32(colText)
-	if selected {
-		bg, bd, fg = colAccentBg, colAccent, colAccent
-	} else if hover {
-		bg = colHover
+func (p *panelApp) paintTorView(dc windows.Handle, g *gdipCanvas, left, right, h int32, st *daemon.StatusReport, toast, toastKind, hoverID string) {
+	torActive := st != nil && st.Tor.Active
+	dotHex := uint32(hexDim)
+	title := "Tor Stopped"
+	sub := "SOCKS5 127.0.0.1:9050  ·  Not running"
+	btnLabel := "Start Tor"
+	btnDanger := false
+	if torActive {
+		dotHex = hexGreen
+		title = "Tor Running"
+		ipStr := "fetching IP..."
+		if st.Tor.IP != "" {
+			ipStr = st.Tor.IP
+		}
+		sub = fmt.Sprintf("SOCKS5 127.0.0.1:9050  ·  Exit: %s  ·  IP: %s", st.Tor.Exit, ipStr)
+		btnLabel = "Stop Tor"
+		btnDanger = true
+	} else if st != nil && st.Tor.Bin == "" {
+		sub = "tor.exe not found — place Tor Expert Bundle next to SupsNetworkController.exe"
 	}
-	drawRoundBox(dc, rc, 6, bg, bd)
+
+	g.Circle(float32(left), float32(p.s(36)), float32(p.s(10)), argb(dotHex, 255))
+	drawText(dc, title, rect{left + p.s(20), p.s(24), right - p.s(146), p.s(54)}, p.fHero, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, sub, rect{left + p.s(20), p.s(56), right - p.s(146), p.s(74)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+
+	actBtn := rect{right - p.s(132), p.s(30), right, p.s(66)}
+	p.hits = append(p.hits, hitItem{id: "tor-start-stop", rc: actBtn})
+	if btnDanger {
+		bg := uint32(hexRedBg)
+		if hoverID == "tor-start-stop" {
+			bg = 0x3A2226
+		}
+		g.RoundRect(actBtn, float32(p.s(7)), argb(bg, 255), argb(hexRedBorder, 255), 1)
+		drawText(dc, btnLabel, actBtn, p.fBold, bgr(hexRed), dtCenter|dtVCenter|dtSingleLine)
+	} else {
+		bg := uint32(hexPrimaryBtn)
+		if hoverID == "tor-start-stop" {
+			bg = hexPrimaryHov
+		}
+		g.RoundRect(actBtn, float32(p.s(7)), argb(bg, 255), 0, 0)
+		drawText(dc, btnLabel, actBtn, p.fBold, bgr(hexPrimaryInk), dtCenter|dtVCenter|dtSingleLine)
+	}
+
+	listTop := p.s(102)
+	rowH := p.s(76)
+	listBot := listTop + rowH*3
+	g.RoundRect(rect{left, listTop, right, listBot}, float32(p.s(10)), argb(hexSurface, 255), argb(hexBorder, 255), 1)
+
+	exitProxy := st != nil && st.Tor.Exit == "proxy"
+	r1 := rect{left, listTop, right, listTop + rowH}
+	drawText(dc, "Reach Tor via Upstream Proxy", rect{r1.left + p.s(20), r1.top + p.s(16), r1.right - p.s(90), r1.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "When enabled, Tor connects to its first relay through HTTPSProxy", rect{r1.left + p.s(20), r1.top + p.s(39), r1.right - p.s(90), r1.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw1 := rect{r1.right - p.s(66), r1.top + p.s(26), r1.right - p.s(20), r1.top + p.s(50)}
+	p.hits = append(p.hits, hitItem{id: "sw-tor-exit", rc: sw1})
+	drawSmoothSwitch(g, sw1, exitProxy, hoverID == "sw-tor-exit")
+
+	fillSolid(dc, rect{left + p.s(20), r1.bottom - 1, right - p.s(20), r1.bottom}, bgr(hexBorder))
+
+	r2 := rect{left, listTop + rowH, right, listTop + rowH*2}
+	drawText(dc, "Tor Identity (NEWNYM)", rect{r2.left + p.s(20), r2.top + p.s(16), r2.right - p.s(160), r2.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Request a fresh circuit and new exit IP via ControlPort 9051", rect{r2.left + p.s(20), r2.top + p.s(39), r2.right - p.s(160), r2.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	newBtn := rect{r2.right - p.s(132), r2.top + p.s(20), r2.right - p.s(20), r2.top + p.s(56)}
+	p.hits = append(p.hits, hitItem{id: "tor-newip", rc: newBtn})
+	drawFlatBtn(dc, g, newBtn, "New IP", p.fBold, hoverID == "tor-newip", false)
+
+	fillSolid(dc, rect{left + p.s(20), r2.bottom - 1, right - p.s(20), r2.bottom}, bgr(hexBorder))
+
+	r3 := rect{left, listTop + rowH*2, right, listBot}
+	drawText(dc, "Auto IP Rotation", rect{r3.left + p.s(20), r3.top + p.s(16), r3.left + p.s(220), r3.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Periodically send SIGNAL NEWNYM on a timer", rect{r3.left + p.s(20), r3.top + p.s(39), r3.left + p.s(260), r3.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+
+	curRot := 0
+	if st != nil {
+		curRot = st.Tor.Rotate
+	}
+	presets := []struct {
+		id, label string
+		sec       int
+	}{
+		{"tor-rot-0", "Off", 0},
+		{"tor-rot-30", "30s", 30},
+		{"tor-rot-60", "60s", 60},
+		{"tor-rot-300", "5m", 300},
+	}
+	bw := p.s(54)
+	bx := r3.right - p.s(20) - int32(len(presets))*bw - int32(len(presets)-1)*p.s(6)
+	for _, pr := range presets {
+		rc := rect{bx, r3.top + p.s(22), bx + bw, r3.top + p.s(54)}
+		p.hits = append(p.hits, hitItem{id: pr.id, rc: rc})
+		drawFlatBtn(dc, g, rc, pr.label, p.fSmall, hoverID == pr.id, curRot == pr.sec)
+		bx += bw + p.s(6)
+	}
+
+	p.paintToast(dc, left, right, h-p.s(38), toast, toastKind)
+}
+
+func (p *panelApp) paintToast(dc windows.Handle, left, right, y int32, toast, kind string) {
+	if toast == "" {
+		return
+	}
+	tc := bgr(hexMuted)
+	switch kind {
+	case "ok":
+		tc = bgr(hexGreen)
+	case "warn":
+		tc = bgr(hexAmber)
+	case "err":
+		tc = bgr(hexRed)
+	}
+	drawText(dc, toast, rect{left, y, right, y + p.s(20)}, p.fSmall, tc, dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
+}
+
+func drawFlatBtn(dc windows.Handle, g *gdipCanvas, rc rect, label string, font windows.Handle, hover, active bool) {
+	bg, bd, fg := uint32(hexSurfaceHi), uint32(hexBorderHi), bgr(hexText)
+	if active {
+		bg, bd, fg = hexPrimaryBtn, hexPrimaryBtn, bgr(hexPrimaryInk)
+	} else if hover {
+		bg = hexHover
+	}
+	g.RoundRect(rc, 6, argb(bg, 255), argb(bd, 255), 1)
 	drawText(dc, label, rc, font, fg, dtCenter|dtVCenter|dtSingleLine)
 }
 
-func drawSwitch(dc windows.Handle, rc rect, on bool) {
-	h := rc.bottom - rc.top
-	bg, bd := uint32(colSurface2), uint32(colBorderHi)
-	knobCol := uint32(colMuted)
-	if on {
-		bg, bd, knobCol = colAccent, colAccent, colAccentText
+func drawSmoothSwitch(g *gdipCanvas, rc rect, on, hover bool) {
+	h := float32(rc.bottom - rc.top)
+	bg, bd := uint32(hexSurfaceHi), uint32(hexBorderHi)
+	knob := uint32(0xC9CDD6)
+	if hover && !on {
+		bg = hexHover
 	}
-	drawRoundBox(dc, rc, h, bg, bd)
-	pad := int32(3)
+	if on {
+		bg, bd, knob = hexGreen, hexGreen, 0xFFFFFF
+	}
+	g.RoundRect(rc, h/2, argb(bg, 255), argb(bd, 255), 1)
+	pad := float32(3.5)
 	kd := h - pad*2
-	kx := rc.left + pad
+	kx := float32(rc.left) + pad
 	if on {
-		kx = rc.right - pad - kd
+		kx = float32(rc.right) - pad - kd
 	}
-	drawCircle(dc, kx, rc.top+pad, kd, knobCol)
-}
-
-func drawKV(dc windows.Handle, rc rect, k, v string, fk, fv windows.Handle) {
-	mid := rc.left + (rc.right-rc.left)/2
-	drawText(dc, k, rect{rc.left, rc.top, mid, rc.bottom}, fk, colMuted, dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, v, rect{mid, rc.top, rc.right, rc.bottom}, fv, colText, dtRight|dtVCenter|dtSingleLine|dtEndEllipsis)
+	g.Circle(kx, float32(rc.top)+pad, kd, argb(knob, 255))
 }
 
 func fillSolid(dc windows.Handle, rc rect, color uint32) {
 	br, _, _ := procCreateSolidBrush.Call(uintptr(color))
 	_, _, _ = procFillRect.Call(uintptr(dc), uintptr(unsafe.Pointer(&rc)), br)
 	_, _, _ = procDeleteObject.Call(br)
-}
-
-func drawRoundBox(dc windows.Handle, rc rect, radius int32, fill, border uint32) {
-	br, _, _ := procCreateSolidBrush.Call(uintptr(fill))
-	pen, _, _ := procCreatePen.Call(psSolid, 1, uintptr(border))
-	oldBr, _, _ := procSelectObject.Call(uintptr(dc), br)
-	oldPen, _, _ := procSelectObject.Call(uintptr(dc), pen)
-	_, _, _ = procRoundRect.Call(uintptr(dc), uintptr(rc.left), uintptr(rc.top), uintptr(rc.right), uintptr(rc.bottom), uintptr(radius*2), uintptr(radius*2))
-	_, _, _ = procSelectObject.Call(uintptr(dc), oldBr)
-	_, _, _ = procSelectObject.Call(uintptr(dc), oldPen)
-	_, _, _ = procDeleteObject.Call(br)
-	_, _, _ = procDeleteObject.Call(pen)
-}
-
-func drawCircle(dc windows.Handle, x, y, d int32, fill uint32) {
-	br, _, _ := procCreateSolidBrush.Call(uintptr(fill))
-	pen, _, _ := procCreatePen.Call(psSolid, 1, uintptr(fill))
-	oldBr, _, _ := procSelectObject.Call(uintptr(dc), br)
-	oldPen, _, _ := procSelectObject.Call(uintptr(dc), pen)
-	_, _, _ = procEllipse.Call(uintptr(dc), uintptr(x), uintptr(y), uintptr(x+d), uintptr(y+d))
-	_, _, _ = procSelectObject.Call(uintptr(dc), oldBr)
-	_, _, _ = procSelectObject.Call(uintptr(dc), oldPen)
-	_, _, _ = procDeleteObject.Call(br)
-	_, _, _ = procDeleteObject.Call(pen)
 }
 
 func drawText(dc windows.Handle, s string, rc rect, font windows.Handle, color uint32, flags uint32) {
@@ -1078,14 +1139,14 @@ func panelWndProc(hwnd windows.Handle, message uint32, wParam, lParam uintptr) u
 		return 0
 	case wmCtlColorEdit:
 		if p != nil {
-			_, _, _ = procSetTextColor.Call(wParam, colText)
-			_, _, _ = procSetBkColor.Call(wParam, colBg)
+			_, _, _ = procSetTextColor.Call(wParam, uintptr(bgr(hexText)))
+			_, _, _ = procSetBkColor.Call(wParam, uintptr(bgr(hexInputBg)))
 			return uintptr(p.brEditBg)
 		}
 	case wmCtlColorStatic:
 		if p != nil && windows.Handle(lParam) == p.logEdit {
-			_, _, _ = procSetTextColor.Call(wParam, colText)
-			_, _, _ = procSetBkColor.Call(wParam, colConsoleBg)
+			_, _, _ = procSetTextColor.Call(wParam, uintptr(bgr(hexText)))
+			_, _, _ = procSetBkColor.Call(wParam, uintptr(bgr(hexConsoleBg)))
 			return uintptr(p.brConsoleBg)
 		}
 	case wmMouseMove:
