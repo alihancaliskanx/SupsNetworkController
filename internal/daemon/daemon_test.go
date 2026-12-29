@@ -50,4 +50,16 @@ func TestDaemonHTTPControlAndDefaults(t *testing.T) {
 	if !st.Defaults.Saved || st.Defaults.System != "proxy" || st.Defaults.NoDPI != "on" {
 		t.Fatalf("unexpected defaults: %+v", st.Defaults)
 	}
+
+	resp, err := c.HTTP.Get(ts.URL + "/logs?name=service")
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("expected 200 on /logs?name=service, got resp=%v err=%v", resp, err)
+	}
+	_ = resp.Body.Close()
+
+	resp, err = c.HTTP.Get(ts.URL + "/logs?name=../etc/passwd")
+	if err != nil || resp.StatusCode != 400 {
+		t.Fatalf("expected 400 on invalid log name, got resp=%v err=%v", resp, err)
+	}
+	_ = resp.Body.Close()
 }

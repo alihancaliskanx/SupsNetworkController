@@ -22,10 +22,11 @@ const (
 	wmTrayIcon   = wmApp + 1
 	wmRefreshUI  = wmApp + 2
 	wmNull       = 0x0000
-	wmDestroy    = 0x0002
-	wmCommand    = 0x0111
-	wmLButtonUp  = 0x0202
-	wmRButtonUp  = 0x0205
+	wmDestroy       = 0x0002
+	wmCommand       = 0x0111
+	wmLButtonUp     = 0x0202
+	wmLButtonDblClk = 0x0203
+	wmRButtonUp     = 0x0205
 
 	nimAdd    = 0x00000000
 	nimModify = 0x00000001
@@ -43,6 +44,7 @@ const (
 	tpmRightButton = 0x0002
 	tpmBottomAlign = 0x0020
 
+	idOpenPanel     = 1000
 	idSystemProxy   = 1001
 	idSystemNormal  = 1002
 	idToggleNoDPI   = 1003
@@ -120,6 +122,11 @@ var (
 	procSetForegroundWindow       = user32.NewProc("SetForegroundWindow")
 	procCreateIconFromResourceEx  = user32.NewProc("CreateIconFromResourceEx")
 	procDestroyIcon               = user32.NewProc("DestroyIcon")
+	procFindWindowW               = user32.NewProc("FindWindowW")
+	procGetWindowLongPtrW         = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW         = user32.NewProc("SetWindowLongPtrW")
+	procSetWindowPos              = user32.NewProc("SetWindowPos")
+	procGetDpiForWindow           = user32.NewProc("GetDpiForWindow")
 	procShellNotifyIconW          = shell32.NewProc("Shell_NotifyIconW")
 	procGetModuleHandleW          = kernel32.NewProc("GetModuleHandleW")
 )
@@ -136,7 +143,7 @@ type app struct {
 
 var activeApp *app
 
-func Run() error {
+func Run(openPanel bool) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -146,6 +153,9 @@ func Run() error {
 		if err == windows.ERROR_ALREADY_EXISTS {
 			if hMutex != 0 {
 				_ = windows.CloseHandle(hMutex)
+			}
+			if openPanel {
+				OpenDashboardSync()
 			}
 			return nil
 		}
@@ -202,6 +212,10 @@ func Run() error {
 	a.pollOnce()
 	a.updateTrayIcon(nimAdd)
 	defer a.removeTrayIcon()
+
+	if openPanel {
+		OpenDashboard()
+	}
 
 	go a.pollLoop()
 
@@ -323,6 +337,9 @@ func (a *app) showMenu() {
 	st := a.status
 	a.mu.RUnlock()
 
+	appendMenu(hMenu, mfString, idOpenPanel, "Open Control Panel")
+	appendMenu(hMenu, mfSeparator, 0, "")
+
 	if st == nil || !st.ServiceRunning {
 		appendMenu(hMenu, mfString|mfGrayed, 0, "Service: offline")
 	} else {
@@ -373,6 +390,8 @@ func (a *app) showMenu() {
 
 func (a *app) handleCommand(id uint16) {
 	switch id {
+	case idOpenPanel:
+		OpenDashboard()
 	case idSystemProxy:
 		go a.postAndRefresh("/system", map[string]string{"mode": "proxy"})
 	case idSystemNormal:
@@ -430,7 +449,10 @@ func copyUTF16(dst []uint16, s string) {
 func wndProc(hwnd windows.Handle, message uint32, wParam, lParam uintptr) uintptr {
 	switch message {
 	case wmTrayIcon:
-		if lParam == wmRButtonUp || lParam == wmLButtonUp {
+		switch lParam {
+		case wmLButtonDblClk:
+			OpenDashboard()
+		case wmRButtonUp, wmLButtonUp:
 			if activeApp != nil {
 				activeApp.showMenu()
 			}
@@ -452,4 +474,28 @@ func wndProc(hwnd windows.Handle, message uint32, wParam, lParam uintptr) uintpt
 	}
 	r, _, _ := procDefWindowProcW.Call(uintptr(hwnd), uintptr(message), wParam, lParam)
 	return r
+}
+
+const (
+	dashboardWidth  = 920
+	dashboardHeight = 600
+	gwlStyle        = ^uintptr(15) // -16
+	wsThickFrame    = 0x00040000
+	wsMaximizeBox   = 0x00010000
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
+	swpFrameChanged = 0x0020
+)
+
+func OpenDashboard() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	_ = exec.Command(exe, "--panel").Start()
+}
+
+func OpenDashboardSync() {
+	OpenDashboard()
 }

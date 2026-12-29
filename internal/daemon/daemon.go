@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -359,6 +360,26 @@ func (d *Daemon) Handler() http.Handler {
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.Status(true))
 	})
+	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		var path string
+		switch name {
+		case "", "service":
+			name = "service"
+			path = filepath.Join(d.Mgr.StateDir, "service.log")
+		case "sing-box":
+			path = d.Mgr.LogPath()
+		case "nodpi":
+			path = d.Mgr.NoDPILogPath()
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown log name"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{
+			"name": name,
+			"text": readTail(path, 80),
+		})
+	})
 	mux.HandleFunc("POST /addr", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Addr string `json:"addr"`
@@ -422,6 +443,18 @@ func writeAction(w http.ResponseWriter, res ActionResponse) {
 		code = http.StatusBadRequest
 	}
 	writeJSON(w, code, res)
+}
+
+func readTail(path string, maxLines int) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimRight(string(b), "\r\n"), "\n")
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (d *Daemon) Run(ctx context.Context) error {
