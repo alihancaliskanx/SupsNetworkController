@@ -521,19 +521,35 @@ func (d *Daemon) DefaultsApply() ActionResponse {
 	nd := d.Store.DefaultNoDPI()
 	torExit := d.Store.DefaultTorExit()
 	rot := d.Store.DefaultRotate()
+	addr := d.Store.Get(config.KeyProxyAddr)
 
-	if sys == "proxy" && !config.ValidAddr(d.Store.Get(config.KeyProxyAddr)) {
-		if res := d.setNoDPILocked(nd); !res.OK {
-			return res
+	if err := d.Store.Set(config.KeySystem, sys); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	if err := d.Store.Set(config.KeyNoDPI, nd); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	d.failCount = 0
+
+	wantProxy := sys == "proxy"
+	wantNoDPI := nd == "on"
+	warning := ""
+
+	effectiveProxy := false
+	if wantProxy {
+		if !config.ValidAddr(addr) {
+			warning = "default system is proxy, but no proxy address is set"
+		} else if !d.isReachable(addr) {
+			warning = fmt.Sprintf("system -> proxy (waiting for %s)", addr)
+		} else {
+			effectiveProxy = true
 		}
-		return ActionResponse{OK: true, Warning: "default system is proxy, but no proxy address is set"}
 	}
-	if res := d.setSystemLocked(sys); !res.OK {
-		return res
+
+	if _, err := d.Mgr.Reconcile(effectiveProxy, wantNoDPI, addr); err != nil {
+		return ActionResponse{Error: err.Error()}
 	}
-	if res := d.setNoDPILocked(nd); !res.OK {
-		return res
-	}
+
 	if d.Tor.Running() || (d.Tor.TorBin != "" && (torExit == "proxy" || rot > 0)) {
 		if res := d.setTorExitLocked(torExit); !res.OK {
 			d.logf("defaults tor exit warning: %s", res.Error)
@@ -546,7 +562,11 @@ func (d *Daemon) DefaultsApply() ActionResponse {
 	} else if d.rotateSec > 0 {
 		_ = d.setTorRotateLocked(0)
 	}
-	return ActionResponse{OK: true, Message: fmt.Sprintf("defaults applied (system=%s, nodpi=%s, tor=%s)", sys, nd, torExit)}
+	return ActionResponse{
+		OK:      true,
+		Warning: warning,
+		Message: fmt.Sprintf("defaults applied (system=%s, nodpi=%s, tor=%s)", sys, nd, torExit),
+	}
 }
 
 func (d *Daemon) ReconcileOnce() {

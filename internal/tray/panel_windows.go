@@ -578,6 +578,20 @@ func (p *panelApp) handleClick(x, y int32) {
 			val = "off"
 		}
 		p.doPost("/defaults/set", map[string]string{"key": "nodpi", "value": val})
+	case "sw-def-tor-exit":
+		val := "proxy"
+		if st != nil && st.Defaults.TorExit == "proxy" {
+			val = "direct"
+		}
+		p.doPost("/defaults/set", map[string]string{"key": "tor-exit", "value": val})
+	case "def-rot-0":
+		p.doPost("/defaults/set", map[string]string{"key": "rotate", "value": "off"})
+	case "def-rot-30":
+		p.doPost("/defaults/set", map[string]string{"key": "rotate", "value": "30"})
+	case "def-rot-60":
+		p.doPost("/defaults/set", map[string]string{"key": "rotate", "value": "60"})
+	case "def-rot-300":
+		p.doPost("/defaults/set", map[string]string{"key": "rotate", "value": "300"})
 	case "def-save":
 		p.doPost("/defaults/save", nil)
 	case "def-apply":
@@ -910,34 +924,72 @@ func (p *panelApp) paintLogsView(dc windows.Handle, g *gdipCanvas, left, right, 
 }
 
 func (p *panelApp) paintStartupView(dc windows.Handle, g *gdipCanvas, left, right int32, st *daemon.StatusReport, toast, toastKind, hoverID string) {
+	subText := "Built-in defaults — toggle options below or save current live state."
+	if st != nil && st.Defaults.Saved {
+		subText = "Saved defaults — applied automatically whenever the Windows service starts."
+	}
 	drawText(dc, "Startup Defaults", rect{left, p.s(22), right - p.s(160), p.s(54)}, p.fHero, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Applied automatically when the Windows service starts.", rect{left, p.s(56), right, p.s(74)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, subText, rect{left, p.s(56), right, p.s(74)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine|dtEndEllipsis)
 
-	listTop := p.s(98)
-	rowH := p.s(76)
-	listBot := listTop + rowH*2
+	listTop := p.s(92)
+	rowH := p.s(70)
+	listBot := listTop + rowH*4
 	g.RoundRect(rect{left, listTop, right, listBot}, float32(p.s(10)), argb(hexSurface, 255), argb(hexBorder, 255), 1)
 
 	defProxy := st != nil && st.Defaults.System == "proxy"
 	defNoDPI := st != nil && st.Defaults.NoDPI == "on"
+	defTorProxy := st != nil && st.Defaults.TorExit == "proxy"
+	defRot := 0
+	if st != nil {
+		defRot = st.Defaults.Rotate
+	}
 
 	r1 := rect{left, listTop, right, listTop + rowH}
-	drawText(dc, "Start with System Proxy", rect{r1.left + p.s(20), r1.top + p.s(16), r1.right - p.s(90), r1.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Enable transparent proxy tunnel on boot when the proxy answers", rect{r1.left + p.s(20), r1.top + p.s(39), r1.right - p.s(90), r1.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
-	sw1 := rect{r1.right - p.s(66), r1.top + p.s(26), r1.right - p.s(20), r1.top + p.s(50)}
+	drawText(dc, "Start with System Proxy", rect{r1.left + p.s(20), r1.top + p.s(14), r1.right - p.s(90), r1.top + p.s(34)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Enable transparent proxy tunnel on boot when the proxy answers", rect{r1.left + p.s(20), r1.top + p.s(36), r1.right - p.s(90), r1.top + p.s(54)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw1 := rect{r1.right - p.s(66), r1.top + p.s(23), r1.right - p.s(20), r1.top + p.s(47)}
 	p.hits = append(p.hits, hitItem{id: "sw-def-sys", rc: sw1})
 	drawSmoothSwitch(g, sw1, defProxy, hoverID == "sw-def-sys")
-
 	fillSolid(dc, rect{left + p.s(20), r1.bottom - 1, right - p.s(20), r1.bottom}, bgr(hexBorder))
 
-	r2 := rect{left, listTop + rowH, right, listBot}
-	drawText(dc, "Start with NoDPI", rect{r2.left + p.s(20), r2.top + p.s(16), r2.right - p.s(90), r2.top + p.s(38)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
-	drawText(dc, "Launch the TLS ClientHello split relay automatically on boot", rect{r2.left + p.s(20), r2.top + p.s(39), r2.right - p.s(90), r2.top + p.s(58)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
-	sw2 := rect{r2.right - p.s(66), r2.top + p.s(26), r2.right - p.s(20), r2.top + p.s(50)}
+	r2 := rect{left, listTop + rowH, right, listTop + rowH*2}
+	drawText(dc, "Start with NoDPI", rect{r2.left + p.s(20), r2.top + p.s(14), r2.right - p.s(90), r2.top + p.s(34)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Launch the TLS ClientHello split relay automatically on boot", rect{r2.left + p.s(20), r2.top + p.s(36), r2.right - p.s(90), r2.top + p.s(54)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw2 := rect{r2.right - p.s(66), r2.top + p.s(23), r2.right - p.s(20), r2.top + p.s(47)}
 	p.hits = append(p.hits, hitItem{id: "sw-def-nodpi", rc: sw2})
 	drawSmoothSwitch(g, sw2, defNoDPI, hoverID == "sw-def-nodpi")
+	fillSolid(dc, rect{left + p.s(20), r2.bottom - 1, right - p.s(20), r2.bottom}, bgr(hexBorder))
 
-	actY := listBot + p.s(20)
+	r3 := rect{left, listTop + rowH*2, right, listTop + rowH*3}
+	drawText(dc, "Tor Exit via Upstream Proxy", rect{r3.left + p.s(20), r3.top + p.s(14), r3.right - p.s(90), r3.top + p.s(34)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Default Tor relay path on boot (Off = direct, On = via proxy)", rect{r3.left + p.s(20), r3.top + p.s(36), r3.right - p.s(90), r3.top + p.s(54)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	sw3 := rect{r3.right - p.s(66), r3.top + p.s(23), r3.right - p.s(20), r3.top + p.s(47)}
+	p.hits = append(p.hits, hitItem{id: "sw-def-tor-exit", rc: sw3})
+	drawSmoothSwitch(g, sw3, defTorProxy, hoverID == "sw-def-tor-exit")
+	fillSolid(dc, rect{left + p.s(20), r3.bottom - 1, right - p.s(20), r3.bottom}, bgr(hexBorder))
+
+	r4 := rect{left, listTop + rowH*3, right, listBot}
+	drawText(dc, "Tor Auto-Rotation on Boot", rect{r4.left + p.s(20), r4.top + p.s(14), r4.left + p.s(260), r4.top + p.s(34)}, p.fBold, bgr(hexText), dtLeft|dtVCenter|dtSingleLine)
+	drawText(dc, "Default periodic NEWNYM interval when service starts", rect{r4.left + p.s(20), r4.top + p.s(36), r4.left + p.s(320), r4.top + p.s(54)}, p.fSmall, bgr(hexMuted), dtLeft|dtVCenter|dtSingleLine)
+	presets := []struct {
+		id, label string
+		sec       int
+	}{
+		{"def-rot-0", "Off", 0},
+		{"def-rot-30", "30s", 30},
+		{"def-rot-60", "60s", 60},
+		{"def-rot-300", "5m", 300},
+	}
+	bw := p.s(54)
+	bx := r4.right - p.s(20) - int32(len(presets))*bw - int32(len(presets)-1)*p.s(6)
+	for _, pr := range presets {
+		rc := rect{bx, r4.top + p.s(19), bx + bw, r4.top + p.s(51)}
+		p.hits = append(p.hits, hitItem{id: pr.id, rc: rc})
+		drawFlatBtn(dc, g, rc, pr.label, p.fSmall, hoverID == pr.id, defRot == pr.sec)
+		bx += bw + p.s(6)
+	}
+
+	actY := listBot + p.s(18)
 	bSave := rect{left, actY, left + p.s(176), actY + p.s(36)}
 	bApply := rect{bSave.right + p.s(10), actY, bSave.right + p.s(154), actY + p.s(36)}
 	p.hits = append(p.hits, hitItem{id: "def-save", rc: bSave}, hitItem{id: "def-apply", rc: bApply})
@@ -949,7 +1001,7 @@ func (p *panelApp) paintStartupView(dc windows.Handle, g *gdipCanvas, left, righ
 	g.RoundRect(bApply, float32(p.s(7)), argb(bg, 255), 0, 0)
 	drawText(dc, "Apply Now", bApply, p.fBold, bgr(hexPrimaryInk), dtCenter|dtVCenter|dtSingleLine)
 
-	p.paintToast(dc, left, right, actY+p.s(54), toast, toastKind)
+	p.paintToast(dc, left, right, actY+p.s(48), toast, toastKind)
 }
 
 func (p *panelApp) paintTorView(dc windows.Handle, g *gdipCanvas, left, right, h int32, st *daemon.StatusReport, toast, toastKind, hoverID string) {
