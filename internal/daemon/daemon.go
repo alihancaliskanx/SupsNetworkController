@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/sups/SupsNetworkController/internal/config"
 	"github.com/sups/SupsNetworkController/internal/probe"
+	"github.com/sups/SupsNetworkController/internal/tor"
 	"github.com/sups/SupsNetworkController/internal/tunnel"
 )
 
@@ -42,14 +44,26 @@ type StatusReport struct {
 		PID      int    `json:"pid,omitempty"`
 		Upstream string `json:"upstream,omitempty"`
 	} `json:"nodpi"`
+	Tor struct {
+		Active   bool   `json:"active"`
+		ExitWant string `json:"exit_want"`
+		Exit     string `json:"exit"`
+		Control  bool   `json:"control"`
+		Rotate   int    `json:"rotate"`
+		IP       string `json:"ip,omitempty"`
+		Bin      string `json:"bin,omitempty"`
+	} `json:"tor"`
 	Defaults struct {
-		Saved  bool   `json:"saved"`
-		System string `json:"system"`
-		NoDPI  string `json:"nodpi"`
+		Saved   bool   `json:"saved"`
+		System  string `json:"system"`
+		NoDPI   string `json:"nodpi"`
+		TorExit string `json:"tor_exit"`
+		Rotate  int    `json:"rotate"`
 	} `json:"defaults"`
 	Deps struct {
 		SingBox string `json:"sing_box"`
 		Wintun  bool   `json:"wintun"`
+		Tor     string `json:"tor"`
 	} `json:"deps"`
 }
 
@@ -63,18 +77,23 @@ type ActionResponse struct {
 type Daemon struct {
 	Store       *config.Store
 	Mgr         *tunnel.Manager
+	Tor         *tor.Manager
 	ControlAddr string
 	Logger      *log.Logger
 
-	mu        sync.Mutex
-	failCount int
-	reachable func(string, time.Duration) bool
+	mu         sync.Mutex
+	failCount  int
+	rotateSec  int
+	rotateStop chan struct{}
+	torIP      string
+	reachable  func(string, time.Duration) bool
 }
 
 func New(store *config.Store, mgr *tunnel.Manager) *Daemon {
 	return &Daemon{
 		Store:       store,
 		Mgr:         mgr,
+		Tor:         tor.NewManager(mgr.StateDir),
 		ControlAddr: DefaultControlAddr,
 		reachable:   probe.Reachable,
 	}
@@ -106,12 +125,21 @@ func (d *Daemon) Status(serviceRunning bool) StatusReport {
 	if wantND == "" {
 		wantND = "off"
 	}
+	wantTorExit := d.Store.Get(config.KeyTorExit)
+	if wantTorExit == "" {
+		wantTorExit = "direct"
+	}
 	reach := d.isReachable(addr)
 	st, tunUp := d.Mgr.ReadState()
 	ndSt, ndUp := d.Mgr.ReadNoDPIState()
 
 	proxyUp := tunUp && st.SystemProxy
 	nodpiActive := tunUp && st.NoDPI && ndUp
+	torActive := d.Tor.Running()
+	torCtl := false
+	if torActive {
+		torCtl = d.Tor.ControlOK()
+	}
 
 	var out StatusReport
 	out.Addr = addr
@@ -130,11 +158,23 @@ func (d *Daemon) Status(serviceRunning bool) StatusReport {
 		out.NoDPI.PID = ndSt.PID
 		out.NoDPI.Upstream = ndSt.Upstream
 	}
+	out.Tor.Active = torActive
+	out.Tor.ExitWant = wantTorExit
+	out.Tor.Exit = d.Tor.ExitState()
+	out.Tor.Control = torCtl
+	out.Tor.Rotate = d.rotateSec
+	if torActive {
+		out.Tor.IP = d.torIP
+	}
+	out.Tor.Bin = d.Tor.TorBin
 	out.Defaults.Saved = d.Store.DefaultsSaved()
 	out.Defaults.System = d.Store.DefaultSystem()
 	out.Defaults.NoDPI = d.Store.DefaultNoDPI()
+	out.Defaults.TorExit = d.Store.DefaultTorExit()
+	out.Defaults.Rotate = d.Store.DefaultRotate()
 	out.Deps.SingBox = d.Mgr.SingBoxBin
 	out.Deps.Wintun = d.Mgr.WintunPresent()
+	out.Deps.Tor = d.Tor.TorBin
 	return out
 }
 
@@ -146,11 +186,18 @@ func (d *Daemon) SetAddr(addr string) ActionResponse {
 		return ActionResponse{Error: fmt.Sprintf("not a host:port address: %s", addr)}
 	}
 	st, up := d.Mgr.ReadState()
-	if d.Store.Get(config.KeySystem) == "proxy" && up && st.SystemProxy {
-		if !d.isReachable(addr) {
-			return ActionResponse{Error: fmt.Sprintf("proxy is not answering at %s; address unchanged", addr)}
-		}
+	sysActive := d.Store.Get(config.KeySystem) == "proxy" && up && st.SystemProxy
+	torProxyActive := d.Store.Get(config.KeyTorExit) == "proxy" && d.Tor.Running()
+	if (sysActive || torProxyActive) && !d.isReachable(addr) {
+		return ActionResponse{Error: fmt.Sprintf("proxy is not answering at %s; address unchanged", addr)}
+	}
+	if sysActive {
 		if _, err := d.Mgr.Reconcile(true, d.Store.Get(config.KeyNoDPI) == "on", addr); err != nil {
+			return ActionResponse{Error: err.Error()}
+		}
+	}
+	if torProxyActive {
+		if err := d.Tor.Start("proxy", addr); err != nil {
 			return ActionResponse{Error: err.Error()}
 		}
 	}
@@ -236,6 +283,155 @@ func (d *Daemon) setNoDPILocked(mode string) ActionResponse {
 	return ActionResponse{OK: true, Message: fmt.Sprintf("NoDPI -> %s", mode)}
 }
 
+func (d *Daemon) SetTorExit(mode string) ActionResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.setTorExitLocked(mode)
+}
+
+func (d *Daemon) setTorExitLocked(mode string) ActionResponse {
+	if mode != "direct" && mode != "proxy" {
+		return ActionResponse{Error: "tor exit takes direct or proxy"}
+	}
+	addr := ""
+	if mode == "proxy" {
+		addr = d.Store.Get(config.KeyProxyAddr)
+		if !config.ValidAddr(addr) {
+			return ActionResponse{Error: "no proxy address: SupsNetworkController addr host:port"}
+		}
+	}
+	if err := d.Tor.Start(mode, addr); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	if err := d.Store.Set(config.KeyTorExit, mode); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	go d.refreshTorIP()
+	return ActionResponse{OK: true, Message: fmt.Sprintf("tor exit -> %s", mode)}
+}
+
+func (d *Daemon) TorStop() ActionResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stopRotateLocked()
+	if err := d.Tor.Stop(); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	d.torIP = ""
+	return ActionResponse{OK: true, Message: "tor stopped"}
+}
+
+func (d *Daemon) TorNewIP() ActionResponse {
+	d.mu.Lock()
+	if !d.Tor.Running() {
+		want := d.Store.Get(config.KeyTorExit)
+		if want == "" {
+			want = "direct"
+		}
+		if res := d.setTorExitLocked(want); !res.OK {
+			d.mu.Unlock()
+			return res
+		}
+	}
+	err := d.Tor.NewIP()
+	d.mu.Unlock()
+	if err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	ip, _ := d.Tor.QueryExitIP()
+	if ip != "" {
+		d.mu.Lock()
+		d.torIP = ip
+		d.mu.Unlock()
+		return ActionResponse{OK: true, Message: fmt.Sprintf("new Tor identity (%s)", ip)}
+	}
+	return ActionResponse{OK: true, Message: "new Tor identity requested"}
+}
+
+func (d *Daemon) TorRotate(seconds int) ActionResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.setTorRotateLocked(seconds)
+}
+
+func (d *Daemon) setTorRotateLocked(seconds int) ActionResponse {
+	if seconds <= 0 {
+		d.stopRotateLocked()
+		_ = d.Store.Set(config.KeyRotate, "0")
+		return ActionResponse{OK: true, Message: "tor rotation off"}
+	}
+	if seconds < tor.RotateMinSeconds {
+		return ActionResponse{Error: fmt.Sprintf("rotate takes seconds (at least %d) or off", tor.RotateMinSeconds)}
+	}
+	if !d.Tor.Running() {
+		want := d.Store.Get(config.KeyTorExit)
+		if want == "" {
+			want = "direct"
+		}
+		if res := d.setTorExitLocked(want); !res.OK {
+			return res
+		}
+	}
+	d.stopRotateLocked()
+	stopCh := make(chan struct{})
+	d.rotateStop = stopCh
+	d.rotateSec = seconds
+	_ = d.Store.Set(config.KeyRotate, strconv.Itoa(seconds))
+
+	go func(sec int, stop <-chan struct{}) {
+		t := time.NewTicker(time.Duration(sec) * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				if err := d.Tor.NewIP(); err == nil {
+					d.refreshTorIP()
+				}
+			}
+		}
+	}(seconds, stopCh)
+
+	return ActionResponse{OK: true, Message: fmt.Sprintf("new Tor identity every %d s", seconds)}
+}
+
+func (d *Daemon) stopRotateLocked() {
+	if d.rotateStop != nil {
+		close(d.rotateStop)
+		d.rotateStop = nil
+	}
+	d.rotateSec = 0
+}
+
+func (d *Daemon) refreshTorIP() {
+	if ip, err := d.Tor.QueryExitIP(); err == nil && ip != "" {
+		d.mu.Lock()
+		d.torIP = ip
+		d.mu.Unlock()
+	}
+}
+
+func (d *Daemon) TorSetup() ActionResponse {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.Tor.TorBin == "" {
+		return ActionResponse{Error: "tor binary not found (install Tor Expert Bundle or system tor)"}
+	}
+	want := d.Store.Get(config.KeyTorExit)
+	if want == "" {
+		want = "direct"
+	}
+	addr := d.Store.Get(config.KeyProxyAddr)
+	if want == "proxy" && !config.ValidAddr(addr) {
+		want = "direct"
+	}
+	if err := d.Tor.WriteTorrc(want, addr); err != nil {
+		return ActionResponse{Error: err.Error()}
+	}
+	return ActionResponse{OK: true, Message: fmt.Sprintf("tor configured (%s)", d.Tor.TorrcPath())}
+}
+
 func (d *Daemon) DefaultsSave() ActionResponse {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -252,13 +448,20 @@ func (d *Daemon) DefaultsSave() ActionResponse {
 			}
 		}
 	}
-	if err := d.Store.Set(config.KeyDefaultSystem, sys); err != nil {
-		return ActionResponse{Error: err.Error()}
+	torExit := d.Tor.ExitState()
+	rot := d.rotateSec
+
+	for k, v := range map[string]string{
+		config.KeyDefaultSystem:  sys,
+		config.KeyDefaultNoDPI:   nodpi,
+		config.KeyDefaultTorExit: torExit,
+		config.KeyDefaultRotate:  strconv.Itoa(rot),
+	} {
+		if err := d.Store.Set(k, v); err != nil {
+			return ActionResponse{Error: err.Error()}
+		}
 	}
-	if err := d.Store.Set(config.KeyDefaultNoDPI, nodpi); err != nil {
-		return ActionResponse{Error: err.Error()}
-	}
-	return ActionResponse{OK: true, Message: fmt.Sprintf("defaults saved (system=%s, nodpi=%s)", sys, nodpi)}
+	return ActionResponse{OK: true, Message: fmt.Sprintf("defaults saved (system=%s, nodpi=%s, tor=%s, rotate=%d)", sys, nodpi, torExit, rot)}
 }
 
 func (d *Daemon) DefaultsSet(key, val string) ActionResponse {
@@ -282,8 +485,31 @@ func (d *Daemon) DefaultsSet(key, val string) ActionResponse {
 			return ActionResponse{Error: err.Error()}
 		}
 		return ActionResponse{OK: true, Message: fmt.Sprintf("default nodpi -> %s", val)}
+	case "tor-exit", "tor":
+		if val != "direct" && val != "proxy" {
+			return ActionResponse{Error: "default tor-exit takes direct or proxy"}
+		}
+		if err := d.Store.Set(config.KeyDefaultTorExit, val); err != nil {
+			return ActionResponse{Error: err.Error()}
+		}
+		return ActionResponse{OK: true, Message: fmt.Sprintf("default tor exit -> %s", val)}
+	case "rotate":
+		if val == "off" || val == "0" {
+			if err := d.Store.Set(config.KeyDefaultRotate, "0"); err != nil {
+				return ActionResponse{Error: err.Error()}
+			}
+			return ActionResponse{OK: true, Message: "default tor rotate -> off"}
+		}
+		sec, err := strconv.Atoi(val)
+		if err != nil || sec < tor.RotateMinSeconds {
+			return ActionResponse{Error: fmt.Sprintf("default rotate takes seconds (at least %d) or off", tor.RotateMinSeconds)}
+		}
+		if err := d.Store.Set(config.KeyDefaultRotate, strconv.Itoa(sec)); err != nil {
+			return ActionResponse{Error: err.Error()}
+		}
+		return ActionResponse{OK: true, Message: fmt.Sprintf("default tor rotate -> %d s", sec)}
 	default:
-		return ActionResponse{Error: "defaults set key must be system or nodpi"}
+		return ActionResponse{Error: "defaults set key must be system, nodpi, tor-exit, or rotate"}
 	}
 }
 
@@ -293,6 +519,8 @@ func (d *Daemon) DefaultsApply() ActionResponse {
 
 	sys := d.Store.DefaultSystem()
 	nd := d.Store.DefaultNoDPI()
+	torExit := d.Store.DefaultTorExit()
+	rot := d.Store.DefaultRotate()
 
 	if sys == "proxy" && !config.ValidAddr(d.Store.Get(config.KeyProxyAddr)) {
 		if res := d.setNoDPILocked(nd); !res.OK {
@@ -306,7 +534,19 @@ func (d *Daemon) DefaultsApply() ActionResponse {
 	if res := d.setNoDPILocked(nd); !res.OK {
 		return res
 	}
-	return ActionResponse{OK: true, Message: fmt.Sprintf("defaults applied (system=%s, nodpi=%s)", sys, nd)}
+	if d.Tor.Running() || (d.Tor.TorBin != "" && (torExit == "proxy" || rot > 0)) {
+		if res := d.setTorExitLocked(torExit); !res.OK {
+			d.logf("defaults tor exit warning: %s", res.Error)
+		}
+	} else {
+		_ = d.Store.Set(config.KeyTorExit, torExit)
+	}
+	if rot > 0 && d.Tor.TorBin != "" {
+		_ = d.setTorRotateLocked(rot)
+	} else if d.rotateSec > 0 {
+		_ = d.setTorRotateLocked(0)
+	}
+	return ActionResponse{OK: true, Message: fmt.Sprintf("defaults applied (system=%s, nodpi=%s, tor=%s)", sys, nd, torExit)}
 }
 
 func (d *Daemon) ReconcileOnce() {
@@ -371,6 +611,8 @@ func (d *Daemon) Handler() http.Handler {
 			path = d.Mgr.LogPath()
 		case "nodpi":
 			path = d.Mgr.NoDPILogPath()
+		case "tor":
+			path = d.Tor.LogPath()
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown log name"})
 			return
@@ -388,8 +630,7 @@ func (d *Daemon) Handler() http.Handler {
 			writeJSON(w, http.StatusBadRequest, ActionResponse{Error: "invalid request body"})
 			return
 		}
-		res := d.SetAddr(req.Addr)
-		writeAction(w, res)
+		writeAction(w, d.SetAddr(req.Addr))
 	})
 	mux.HandleFunc("POST /system", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -410,6 +651,35 @@ func (d *Daemon) Handler() http.Handler {
 			return
 		}
 		writeAction(w, d.SetNoDPI(req.Mode))
+	})
+	mux.HandleFunc("POST /tor/exit", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Mode string `json:"mode"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, ActionResponse{Error: "invalid request body"})
+			return
+		}
+		writeAction(w, d.SetTorExit(req.Mode))
+	})
+	mux.HandleFunc("POST /tor/stop", func(w http.ResponseWriter, r *http.Request) {
+		writeAction(w, d.TorStop())
+	})
+	mux.HandleFunc("POST /tor/newip", func(w http.ResponseWriter, r *http.Request) {
+		writeAction(w, d.TorNewIP())
+	})
+	mux.HandleFunc("POST /tor/rotate", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Seconds int `json:"seconds"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, ActionResponse{Error: "invalid request body"})
+			return
+		}
+		writeAction(w, d.TorRotate(req.Seconds))
+	})
+	mux.HandleFunc("POST /tor/setup", func(w http.ResponseWriter, r *http.Request) {
+		writeAction(w, d.TorSetup())
 	})
 	mux.HandleFunc("POST /defaults/save", func(w http.ResponseWriter, r *http.Request) {
 		writeAction(w, d.DefaultsSave())
@@ -502,8 +772,10 @@ func (d *Daemon) Run(ctx context.Context) error {
 			_ = srv.Shutdown(shutCtx)
 			cancel()
 			d.mu.Lock()
+			d.stopRotateLocked()
 			_ = d.Mgr.Down()
 			_ = d.Mgr.NoDPIDown()
+			_ = d.Tor.Stop()
 			d.mu.Unlock()
 			return nil
 		case err := <-errCh:

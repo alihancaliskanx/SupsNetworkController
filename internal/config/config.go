@@ -12,11 +12,15 @@ import (
 )
 
 const (
-	KeyProxyAddr     = "PROXY_ADDR"
-	KeySystem        = "SYSTEM"
-	KeyNoDPI         = "NODPI"
-	KeyDefaultSystem = "DEFAULT_SYSTEM"
-	KeyDefaultNoDPI  = "DEFAULT_NODPI"
+	KeyProxyAddr      = "PROXY_ADDR"
+	KeySystem         = "SYSTEM"
+	KeyNoDPI          = "NODPI"
+	KeyTorExit        = "TOR_EXIT"
+	KeyRotate         = "ROTATE"
+	KeyDefaultSystem  = "DEFAULT_SYSTEM"
+	KeyDefaultNoDPI   = "DEFAULT_NODPI"
+	KeyDefaultTorExit = "DEFAULT_TOR_EXIT"
+	KeyDefaultRotate  = "DEFAULT_ROTATE"
 )
 
 type Store struct {
@@ -153,7 +157,8 @@ func (s *Store) Set(key, val string) error {
 }
 
 func (s *Store) DefaultsSaved() bool {
-	return s.Get(KeyDefaultSystem) != "" || s.Get(KeyDefaultNoDPI) != ""
+	return s.Get(KeyDefaultSystem) != "" || s.Get(KeyDefaultNoDPI) != "" ||
+		s.Get(KeyDefaultTorExit) != "" || s.Get(KeyDefaultRotate) != ""
 }
 
 func (s *Store) DefaultSystem() string {
@@ -168,6 +173,21 @@ func (s *Store) DefaultNoDPI() string {
 		return "on"
 	}
 	return "off"
+}
+
+func (s *Store) DefaultTorExit() string {
+	if s.Get(KeyDefaultTorExit) == "proxy" {
+		return "proxy"
+	}
+	return "direct"
+}
+
+func (s *Store) DefaultRotate() int {
+	v, err := strconv.Atoi(s.Get(KeyDefaultRotate))
+	if err != nil || v < 10 {
+		return 0
+	}
+	return v
 }
 
 func ParseAddr(addr string) (host string, port int, err error) {
