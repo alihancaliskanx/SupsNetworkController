@@ -200,7 +200,7 @@ jobs:
 
             cp packaging/macos/com.sups.networkcontroller.plist packaging/macos/install.sh packaging/macos/uninstall.sh "$stage/"
             chmod 755 "$stage/SupsNetworkController" "$stage/sing-box" "$stage/install.sh" "$stage/uninstall.sh"
-            tar -czf "release/SupsNetworkController-${VER}-darwin-${arch}.tar.gz" -C "$stage" .
+            tar -czf "release/SupsNetworkController-${VER}-macos-darwin-${arch}.tar.gz" -C "$stage" .
 
             cp "$stage/SupsNetworkController" "$stage/sing-box" "$pkgroot/usr/local/bin/"
             cp packaging/macos/com.sups.networkcontroller.plist "$pkgroot/Library/LaunchDaemons/"
@@ -212,7 +212,7 @@ jobs:
               --scripts "$scripts" \
               --identifier "com.sups.networkcontroller" \
               --version "$VER" \
-              "release/SupsNetworkController-${VER}-darwin-${arch}.pkg"
+              "release/SupsNetworkController-${VER}-macos-darwin-${arch}.pkg"
           }
 
           build_mac arm64
