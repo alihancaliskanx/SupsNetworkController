@@ -77,10 +77,11 @@ jobs:
             tar -czf "release/SupsNetworkController-${VER}-linux-${label}.tar.gz" -C "$stage" .
 
             export VERSION="$VER" NFPM_ARCH="$nfpm_arch" BIN_PATH="$stage/SupsNetworkController" SINGBOX_PATH="$stage/sing-box"
-            nfpm package --config packaging/linux/nfpm.yaml --packager deb --target "release/SupsNetworkController-${VER}-linux-${label}.deb"
-            nfpm package --config packaging/linux/nfpm.yaml --packager rpm --target "release/SupsNetworkController-${VER}-linux-${label}.rpm"
-            nfpm package --config packaging/linux/nfpm.yaml --packager archlinux --target "release/SupsNetworkController-${VER}-linux-${label}.pkg.tar.zst"
-            nfpm package --config packaging/linux/nfpm.yaml --packager apk --target "release/SupsNetworkController-${VER}-linux-${label}.apk"
+            envsubst < packaging/linux/nfpm.yaml > "$stage/nfpm.yaml"
+            nfpm package --config "$stage/nfpm.yaml" --packager deb --target "release/SupsNetworkController-${VER}-linux-${label}.deb"
+            nfpm package --config "$stage/nfpm.yaml" --packager rpm --target "release/SupsNetworkController-${VER}-linux-${label}.rpm"
+            nfpm package --config "$stage/nfpm.yaml" --packager archlinux --target "release/SupsNetworkController-${VER}-linux-${label}.pkg.tar.zst"
+            nfpm package --config "$stage/nfpm.yaml" --packager apk --target "release/SupsNetworkController-${VER}-linux-${label}.apk"
           }
 
           build_arch amd64 ""  amd64 amd64 amd64
